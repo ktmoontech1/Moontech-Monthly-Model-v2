@@ -309,6 +309,31 @@ def build_dataset(E, ctl):
     if PACK:
         S['comm_ttm'] = pack_loaders.comm_ttm(cfg)            # segmentation: commission level / GMV factor inputs
         S['adj_indicator'] = pack_loaders.adj_indicator(E)     # control: invoicing adjustment indicator
+        # V2 30-Nov-26 (Kareem): Commission GMV. The 2026 GMV file lists HeyMoon.ai brands too (<1% of GMV); they are left out, and brands that
+        # moved from Commission count as Commission only before their move month. 2024-25 GMV (history) is Commission (HeyMoon.ai launched Jan-26).
+        _gk = pack_loaders._key; G = pack_loaders.gmv_by_client_2026(cfg); k26 = min(pack_loaders.K26.values())
+        hm_keys = {_gk(b) for b in E.lad} | {_gk(x) for x in cfg.get('gmv', {}).get('heymoon_aliases', [])}
+        move = {}
+        for m, b in E.link.items():
+            if E.since.get(m, 0) > 0: move[_gk(m)] = E.since[m]; move[_gk(b)] = E.since[m]
+        cg = {}
+        for n, gv in G.items():
+            kk = _gk(n)
+            if kk in move: gv = {k: v for k, v in gv.items() if k < move[kk]}
+            elif kk in hm_keys or any(len(h) >= 6 and (h in kk or kk in h) for h in hm_keys): continue
+            if any(gv.values()): cg[n] = gv
+        S['comm_gmv_k0'] = k26
+        # map GMV-file names to Commission client names (exact, then contained, then gmv.name_map) and add up rows of the same client
+        nmap = cfg.get('gmv', {}).get('name_map', {}); mk = {_gk(m): m for m in E.leg}; byc = {}
+        for n, gv in cg.items():
+            kk = _gk(n); c = nmap.get(n) or mk.get(kk) or next((mk[x] for x in mk if min(len(x), len(kk)) >= 5 and (x in kk or kk in x)), None) or n
+            d = byc.setdefault(c, {})
+            for k, v in gv.items(): d[k] = d.get(k, 0) + v
+        S['comm_gmv_client'] = {n: [round(gv.get(k, 0)) for k in range(k26, NF)] for n, gv in byc.items()}
+        # fixed-fee clients (performance_commission.csv): ROAS uses performance commission only, by month
+        perf = pack_loaders.performance_commission(); fxr = cfg['fx']['aed_per_usd']
+        S['comm_perf_client'] = {next((m for m in E.leg if _gk(m) == pk), pk): [round(pm.get(k, 0) / fxr) for k in range(k26, NF)] for pk, pm in perf.items()}
+        S['comm_gmv'] = [(gmv[k] if k < k26 else (round(sum(gv.get(k, 0) for gv in cg.values())) if k < NF and gmv[k] is not None else None)) for k in range(NF)]
     # creators
     cr = {x: [0] * NF for x in ['active', 'emerging', 'new', 'churned', 'react', 'major', 'orders_total', 'orders_active', 'orders_unatt', 'orders_major']}
     first_order = {i: first_true([v >= 1 for v in x]) for i, x in E.orders.items()}

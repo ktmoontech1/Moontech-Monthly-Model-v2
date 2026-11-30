@@ -454,6 +454,22 @@ def comm_ttm(cfg):
             out[k].update({'c_tracked': round(c), 'c': round(pc), 'perf': True, 'perf_months': len([mk for mk in perf[k] if mk in ks26])})
     return out
 
+def gmv_by_client_2026(cfg):
+    """net_sales_by_client.xlsx -> {client name: {k: USD}}: Net Revenue (GMV) per client per 2026 month up to the update month (a partial later month is ignored)."""
+    fx = cfg['fx']['aed_per_usd']
+    rows = _rows(os.path.join(PACK, 'net_sales_by_client.xlsx'), 'Export'); mrow, hrow = rows[0], rows[1]
+    cols = [(i, _ym(_g(mrow, i)), _g(hrow, i)) for i in range(1, len(hrow))]
+    out = {}
+    for r in rows[2:]:
+        n = _g(r, 0)
+        if not n or str(n).strip().lower() == 'total': continue
+        d = out.setdefault(str(n).strip(), {})
+        for i, ym, met in cols:
+            if ym and ym[0] == 2026 and ym[1] in K26 and met == 'Net Revenue (AED)':
+                v = _num(_g(r, i))
+                if v: d[K26[ym[1]]] = d.get(K26[ym[1]], 0) + v / fx
+    return out
+
 def performance_commission():
     """pipeline/performance_commission.csv: client, month (YYYY-MM), performance_commission_aed -> {client key: {month index: AED}}.
     Used only for the ROAS factor / level of clients whose tracked commission includes fixed-fee campaigns."""

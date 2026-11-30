@@ -611,7 +611,7 @@ function showTip(e, html) { tipEl.innerHTML = html; tipEl.style.display = 'block
 function moveTip(e) { const w = tipEl.offsetWidth, hh = tipEl.offsetHeight; let x = e.clientX + 14, y = e.clientY + 14; if (x + w > innerWidth - 8) x = e.clientX - w - 14; if (y + hh > innerHeight - 8) y = e.clientY - hh - 14; tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px'; }
 function hideTip() { tipEl.style.display = 'none'; }
 function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; const m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10; return m * p; }
-function tickFmt(v, kind) { if (kind === 'pct') return Math.round(v * 100) + '%'; if (kind === 'num') return fmt.num(v); return fmt.money(v, 0); }
+function tickFmt(v, kind) { if (kind === 'pct') return Math.round(v * 100) + '%'; if (kind === 'x') return (Math.round(v * 10) / 10) + '×'; if (kind === 'num') return fmt.num(v); return fmt.money(v, 0); }
 
 // stacked / grouped bars + optional lines; x = categorical labels
 function barChart(el, cfg) {
@@ -645,7 +645,7 @@ function barChart(el, cfg) {
   for (let i = 0; i < n; i++) g += `<rect class="hit" data-i="${i}" x="${pl + bw * i}" y="${pt}" width="${bw}" height="${ih}"/>`;
   g += '</svg>'; el.innerHTML = g;
   const all = [...series, ...lines];
-  el.querySelectorAll('.hit').forEach(r => { r.addEventListener('mousemove', e => { const i = +r.dataset.i; if (cfg.tip) { showTip(e, cfg.tip(i)); return; } showTip(e, `<div class="t">${cfg.fullLabels ? cfg.fullLabels[i] : labels[i]}</div>` + all.map(s => s.values[i] == null ? '' : `<div class="r"><span>${s.name}</span><span>${kind === 'pct' ? fmt.pct(s.values[i]) : kind === 'num' ? fmt.int(s.values[i]) : fmt.money(s.values[i], 1)}</span></div>`).join('')); }); r.addEventListener('mouseleave', hideTip); });
+  el.querySelectorAll('.hit').forEach(r => { r.addEventListener('mousemove', e => { const i = +r.dataset.i; if (cfg.tip) { showTip(e, cfg.tip(i)); return; } showTip(e, `<div class="t">${cfg.fullLabels ? cfg.fullLabels[i] : labels[i]}</div>` + all.map(s => s.values[i] == null ? '' : `<div class="r"><span>${s.name}</span><span>${kind === 'pct' ? fmt.pct(s.values[i]) : kind === 'num' ? fmt.int(s.values[i]) : kind === 'x' ? s.values[i].toFixed(1) + '×' : fmt.money(s.values[i], 1)}</span></div>`).join('')); }); r.addEventListener('mouseleave', hideTip); });
 }
 function lineChart(el, cfg) { barChart(el, Object.assign({ series: [] }, cfg, { lines: cfg.series, series: [] })); }
 function sparkline(values, color = 'var(--coral)', w = 90, hh = 26) {
@@ -1428,18 +1428,25 @@ function commModel() {
   // ROAS = GMV ÷ commission per client, data pack net sales by client (2026 Jan–Aug); fixed-fee clients on performance commission only
   const roasOf = m => { const e = mtCommTTM(m.name); return (e && e.g && e.c) ? { g: e.g, c: e.c, r: e.g / e.c, perf: !!e.perf } : null; };
   const roasAll = (() => { let g = 0, c = 0; ms.forEach(m => { const e = roasOf(m); if (e) { g += e.g; c += e.c; } }); return c ? { g, c, r: g / c } : null; })();
+  // Commission GMV (30 Nov 2026): GMV file minus HeyMoon.ai brands, by client and month from Jan-26 (comm_gmv_client); 2024-25 from history (comm_gmv). ROAS for any 2026 period = GMV ÷ reported commission
+  // (Ounass buffer as set in the header: the GMV file already holds Ounass sales for unconfirmed months) for clients with GMV; fixed-fee clients on performance commission (comm_perf_client)
+  const g0 = S.comm_gmv_k0 != null ? S.comm_gmv_k0 : 1e9, GC = S.comm_gmv_client || {}, PC = S.comm_perf_client || {};
+  const gmvR = (a, b) => { if (a < 0 || !S.comm_gmv) return null; let t = 0; for (let k = a; k <= b; k++) { const v = S.comm_gmv[k]; if (v == null) return null; t += v; } return t; };
+  const sumG = (arr, a, b) => { if (!arr || b < g0) return null; let t = 0; for (let k = Math.max(a, g0); k <= b; k++) t += arr[k - g0] || 0; return t; };
+  const roasCl = (m, a, b) => { const g = sumG(GC[m.name], a, b); if (!g) return null; const perf = !!PC[m.name], c = perf ? sumG(PC[m.name], a, b) : sumA(m.monthly.slice(Math.max(a, g0), b + 1)); return c > 0 ? { g, c, r: g / c, perf } : null; };
+  const roasP = (a, b) => { if (b < g0) return null; let g = 0, c = 0, n = 0; ms.forEach(m => { const e = roasCl(m, a, b); if (e) { g += e.g; c += e.c; n++; } }); return c ? { g, c, r: g / c, n, a: Math.max(a, g0), b } : null; };
   // watch list at the latest month: Existing and 3+ months without a payment, or last 3 months down 30%+ vs the same months last year (>= $5k last year)
   const watch = ms.filter(m => !isMig(m)).map(m => { const lp = lastPaid(m, Lk), q = lp < 0 ? null : Lk - lp, a = rv(m, Lk - 14, Lk - 12), b = rv(m, Lk - 2, Lk);
     const quiet = isEx(m) && q != null && q >= 3, drop = a >= 5000 && b / a - 1 <= -0.30; return { m, q, a, b, quiet, drop }; }).filter(x => x.quiet || x.drop)
     .sort((x, y) => (y.a - y.b) - (x.a - x.b));
-  return { Lk, ms, THR, sumA, win, rv, R, isO, isMig, isEx, paying, nrrAt, lastPaid, shares, roasOf, roasAll, watch };
+  return { Lk, ms, THR, sumA, win, rv, R, isO, isMig, isEx, paying, nrrAt, lastPaid, shares, roasOf, roasAll, watch, g0, gmvR, roasCl, roasP };
 }
 function commCss() { return `<style>.cm .plan{border-left:3px solid var(--teal);background:var(--card);padding:12px 18px;font-size:14px}.cm .hot{background:var(--teal);border-color:var(--teal)}.cm .fun td,.cm .fun th{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;font-size:13.5px}.cm .fun td:first-child,.cm .fun th:first-child{text-align:left}.cm .fun th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600}.cm .g2c{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.cm .prov{border-left:3px solid var(--ochre);background:var(--card);padding:9px 14px;font-size:13px;color:var(--ink-2);margin:12px 0 0}.cm .pos{color:#1F8A52}.cm .neg{color:#C0392B}.cm .ctab td,.cm .ctab th{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:right;font-size:12.5px;white-space:nowrap}.cm .ctab td:first-child,.cm .ctab th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}.cm .ctab th{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600}.cm .ctab td.z{color:var(--ink-3)}.cm .tg{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:8px;background:var(--paper-2);color:var(--ink-3);margin-left:6px}.cm .tg.w{background:rgba(192,57,43,.1);color:#C0392B}@media(max-width:900px){.cm .g2c{grid-template-columns:1fr}}</style>`; }
 function commProvLine() { const prov = M.control.ounass.provisional_months.filter(m => !state.confirmed.has(m));
   return prov.length ? `<div class="prov"><b>Provisional:</b> Ounass ${prov.map(fmt.month).join(' and ')} (Ounass confirms about 60 days after month end, so the latest 1–2 months are always provisional). ${addbackActive() ? 'The AED ' + fmt.int(M.control.ounass.buffer_aed) + ' monthly buffer is added back in these figures (header switch).' : 'Buffer held: these months show the reported Ounass figure (header switch).'}</div>` : ''; }
 function renderCommission() {
   const root = document.getElementById('page-commission'); if (!root) return;
-  const C = commModel(), { Lk, ms, THR, sumA, win, rv, R, isO, isMig, isEx, paying, nrrAt, shares, roasAll, watch } = C;
+  const C = commModel(), { Lk, ms, THR, sumA, win, rv, R, isO, isMig, isEx, paying, nrrAt, shares, roasAll, watch, g0, gmvR, roasP } = C;
   const per = P[state.period] || P['TTM:' + M.latest_month];
   const k0 = mtMonthK(per.start), k1 = Math.min(mtMonthK(per.end), Lk), n = k1 - k0 + 1, ly0 = k0 - 12, ly1 = k1 - 12, pk1 = k0 - 1, pk0 = k0 - n;
   const lab = k => fmt.month(S.months[k]), rng = mtRangeLab, vM = x => fmt.money(x), vP = (x, d = 0) => x == null || isNaN(x) ? '—' : (x * 100).toFixed(d) + '%';
@@ -1508,7 +1515,8 @@ function renderCommission() {
  ${tile('Top client share · ' + cLab, vP(sh.top1), shLY ? chip(sh.top1, shLY.top1, true, 'pts') : null, shP ? chip(sh.top1, shP.top1, true, 'pts') : null, sh.list[0] ? esc(sh.list[0].m.name) + ' ' + vM(sh.list[0].v) : '')}
  ${tile('Top 3 share · ' + cLab, vP(sh.top3), shLY ? chip(sh.top3, shLY.top3, true, 'pts') : null, shP ? chip(sh.top3, shP.top3, true, 'pts') : null, sh.list.slice(0, 3).map(x => esc(x.m.name)).join(', '))}
  ${tile('Growth excl. Ounass', xoLY ? (xo / xoLY - 1 >= 0 ? '+' : '−') + vP(Math.abs(xo / xoLY - 1)) : '—', null, null, 'vs ' + lyLab + ': ' + vM(xoLY) + ' → ' + vM(xo) + (ocLY ? ' · Ounass ' + vM(ocLY) + ' → ' + vM(oc) + ' (' + chip(oc, ocLY).t + ')' : ''))}
- ${tile('ROAS · Jan–Aug 2026', roasAll ? roasAll.r.toFixed(1) + '×' : '—', null, null, roasAll ? 'GMV ' + vM(roasAll.g) + ' ÷ commission ' + vM(roasAll.c) + ' (data pack, clients with GMV)' : '')}
+ ${(() => { const gC = gmvR(k0, k1), gL = gmvR(ly0, ly1), ro = roasP(k0, k1), part = ro && ro.a > k0;
+   return tile('GMV · ' + cLab, vM(gC), gL ? chip(gC, gL, false) : null, null, (ro ? 'ROAS ' + ro.r.toFixed(1) + '× (GMV ÷ commission' + (part ? ', ' + rng(ro.a, ro.b) : '') + ', ' + ro.n + ' clients with GMV)' : 'ROAS from Jan-26') + (gL ? ' · ' + lyLab + ' ' + vM(gL) : '')); })()}
 </div></div>
 <div class="sec"><h2 class="st">Why revenue moved · ${cLab} vs ${lyLab}</h2><div class="cd">${bridgeSvg}
 <div class="sm" style="margin-top:4px">${steps.map(s => `${s[0]}${cnt(s)}`).join(' · ')}. Stopped = paid last year, nothing this period, status Inactive. No revenue, still active = status Existing (between campaigns). Client revenue is from the data pack; any difference to reported revenue shows as unallocated.</div>
@@ -1518,6 +1526,8 @@ function renderCommission() {
  <div class="cd"><p class="eb">Revenue by segment</p><div class="chart" id="cm-c2"></div>${lg([['#0B5E6E', 'Ounass'], ['var(--teal)', 'Enterprise excl. Ounass'], ['var(--ochre)', 'Growth'], ['var(--violet)', 'SME']])}</div>
  <div class="cd"><p class="eb">Concentration · share of client revenue, last 3 months</p><div class="chart" id="cm-c3"></div>${lg([['var(--ink)', 'Top client'], ['var(--teal)', 'Top 3']])}</div>
  <div class="cd"><p class="eb">NRR · last 3 months vs same 3 months last year</p><div class="chart" id="cm-c4"></div>${lg([['var(--teal)', 'NRR'], ['var(--ink-3)', 'GRR']])}</div>
+ <div class="cd"><p class="eb">GMV by month vs same month last year</p><div class="chart" id="cm-c5"></div>${lg([['var(--teal)', 'GMV'], ['var(--ink)', 'Same month last year']])}</div>
+ <div class="cd"><p class="eb">ROAS by month (GMV ÷ commission, from Jan-26)</p><div class="chart" id="cm-c6"></div>${lg([['var(--teal)', 'ROAS']])}</div>
 </div></div>
 <div class="sec"><h2 class="st">Watch list · ${lab(Lk)}</h2><div class="cd">${wRows ? `<table class="fun" style="width:100%;border-collapse:collapse"><thead><tr><th>Client</th><th>Segment</th><th>Status</th><th>${rng(Lk - 14, Lk - 12)}</th><th>${rng(Lk - 2, Lk)}</th><th>Change</th><th>Months quiet</th><th style="text-align:left">Why</th></tr></thead><tbody>${wRows}</tbody></table>` : '<p class="sm">No clients on the watch list.</p>'}
 <div class="sm" style="margin-top:8px">Quiet = status Existing and 3+ months without a payment. Down 30%+ = last 3 months vs the same 3 months last year, clients with at least $5k last year. Sorted by revenue lost. Every client: <a href="#" data-goto="commclients">Commission Clients</a>.</div></div></div>
@@ -1527,7 +1537,7 @@ function renderCommission() {
 <dt>Active · paying</dt><dd>Active = client status Existing. Paying = paid at least $${THR} in the last 3 months.</dd>
 <dt>NRR / GRR</dt><dd>Revenue in the last 3 months from clients that paid in the same 3 months a year earlier, ÷ what they paid then. GRR caps each client at its earlier level. Migrated clients count as lost.</dd>
 <dt>Concentration</dt><dd>Share of client revenue in the period from the largest client and the largest three.</dd>
-<dt>ROAS</dt><dd>GMV ÷ commission for clients with GMV in the data pack, 2026 Jan–Aug (the window of the net sales by client file). Fixed-fee clients use performance commission only. Not the HeyMoon.ai ladder ROAS.</dd>
+<dt>GMV</dt><dd>Net sales through the platform for Commission clients (data pack net sales by client, net revenue). HeyMoon.ai brands are left out (under 1% of platform GMV); brands that moved to HeyMoon.ai count up to their move. 2024–25 from the model history.</dd><dt>ROAS</dt><dd>GMV ÷ commission for clients with GMV, from Jan-26 (client-level GMV starts then), with the Ounass buffer as set in the header (the GMV file already has Ounass sales for unconfirmed months, while their commission is still provisional). Fixed-fee clients (Level Shoes) use performance commission only. Not the HeyMoon.ai ladder ROAS.</dd>
 <dt>Bridge</dt><dd>Change in revenue vs the same period last year, client by client. A client paying in both periods is growing or declining; paying only this period is new; paying only last year is stopped (Inactive), still active (Existing) or migrated to HeyMoon.ai.</dd>
 </dl></details></div>`;
   root.querySelectorAll('[data-goto]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const b = document.querySelector('#tabs button[data-page="' + a.dataset.goto + '"]'); if (b) b.click(); }));
@@ -1542,6 +1552,9 @@ function renderCommission() {
     lineChart(document.getElementById('cm-c3'), { labels: labs, fullLabels: full, kind: 'pct', height: 200, labelEvery: 2, minVal: 0, series: [{ name: 'Top client', color: 'var(--ink)', values: shK.map(s => s ? s.top1 : null) }, { name: 'Top 3', color: 'var(--teal)', values: shK.map(s => s ? s.top3 : null) }] });
     const nK = ks.map(k => nrrAt(k));
     lineChart(document.getElementById('cm-c4'), { labels: labs, fullLabels: full, kind: 'pct', height: 200, labelEvery: 2, minVal: 0, series: [{ name: 'NRR', color: 'var(--teal)', values: nK.map(x => x ? x.nrr : null) }, { name: 'GRR', color: 'var(--ink-3)', values: nK.map(x => x ? x.grr : null) }] });
+    barChart(document.getElementById('cm-c5'), { labels: labs, fullLabels: full, stacked: false, height: 200, labelEvery: 2, series: [{ name: 'GMV', color: 'var(--teal)', values: ks.map(k => S.comm_gmv ? S.comm_gmv[k] : null) }], lines: [{ name: 'Same month last year', color: 'var(--ink)', values: ks.map(k => k >= 12 && S.comm_gmv ? S.comm_gmv[k - 12] : null) }] });
+    const rK = ks.map(k => { const r = roasP(k, k); return r ? r.r : null; });
+    lineChart(document.getElementById('cm-c6'), { labels: labs, fullLabels: full, kind: 'x', height: 200, labelEvery: 2, minVal: 0, series: [{ name: 'ROAS', color: 'var(--teal)', values: rK }] });
   } catch (e) { console.error(e); }
 }
 function renderCommClients() {
@@ -1549,7 +1562,7 @@ function renderCommClients() {
   const C = commModel(), { Lk, ms, THR, sumA, win, rv, isMig, lastPaid, roasOf, watch } = C, lab = k => fmt.month(S.months[k]), vM = x => fmt.money(x);
   const ks = win(Lk - 11, Lk), all = !!state.commAll, wSet = new Set(watch.map(x => x.m.name));
   const tot12 = sumA(ms.map(m => rv(m, Lk - 11, Lk)));
-  const rows = ms.map(m => ({ m, t: rv(m, Lk - 11, Lk), a: rv(m, Lk - 14, Lk - 12), b: rv(m, Lk - 2, Lk), lp: lastPaid(m, Lk), ro: roasOf(m) })).filter(x => all || x.t >= THR).sort((x, y) => y.t - x.t || x.m.name.localeCompare(y.m.name));
+  const rows = ms.map(m => ({ m, t: rv(m, Lk - 11, Lk), a: rv(m, Lk - 14, Lk - 12), b: rv(m, Lk - 2, Lk), lp: lastPaid(m, Lk), ro: C.roasCl(m, C.g0, Lk) })).filter(x => all || x.t >= THR).sort((x, y) => y.t - x.t || x.m.name.localeCompare(y.m.name));
   const cell = v => v ? `<td>${fmt.money(v)}</td>` : '<td class="z">—</td>';
   const body = rows.map(x => `<tr><td>${esc(x.m.name)}${isMig(x.m) ? '<span class="tg">migrated</span>' : ''}${wSet.has(x.m.name) ? '<span class="tg w">watch</span>' : ''}</td><td style="text-align:left">${x.m.segment || '—'}</td><td style="text-align:left">${esc((x.m.status || '—').replace('Migrated to ROAS', 'Migrated'))}</td><td>${x.ro ? x.ro.r.toFixed(1) + '×' + (x.ro.perf ? ' <span class="sm" title="tracked commission includes fixed-fee campaigns; ROAS on performance commission only">perf.</span>' : '') : '<span class="z">—</span>'}</td><td>${x.ro ? vM(x.ro.g) : '<span class="z">—</span>'}</td>${ks.map(k => cell(x.m.monthly[k])).join('')}<td><b>${vM(x.t)}</b></td>
     <td class="${x.b - x.a >= 0 ? 'pos' : 'neg'}">${x.a || x.b ? (x.b - x.a >= 0 ? '+' : '−') + vM(Math.abs(x.b - x.a)) : '—'}</td><td class="${x.b - x.a >= 0 ? 'pos' : 'neg'}">${x.a > 0 ? fmt.pctS(x.b / x.a - 1, 0) : x.b > 0 ? 'new' : '—'}</td><td>${tot12 ? (x.t / tot12 * 100).toFixed(1) + '%' : '—'}</td>
@@ -1559,7 +1572,7 @@ function renderCommClients() {
 <p class="lead">One row per client, sorted by revenue over the last 12 months. ${all ? 'Showing all ' + ms.length + ' clients.' : 'Showing clients that paid at least $' + THR + ' in the last 12 months (' + rows.length + '); ' + hidden + ' hidden.'} <a href="#" id="cm-all">${all ? 'Show paying clients only' : 'Show all'}</a></p>${commProvLine()}
 <div class="cd" style="margin-top:14px;padding:0;overflow-x:auto"><table class="ctab" style="width:100%;border-collapse:collapse"><thead><tr><th>Client</th><th style="text-align:left">Segment</th><th style="text-align:left">Status</th><th>ROAS</th><th>GMV</th>${ks.map(k => `<th>${lab(k)}</th>`).join('')}<th>12 months</th><th colspan="2">${lab(Lk - 2)}–${lab(Lk)} vs last year</th><th>Share</th><th>Last paid</th><th>Months quiet</th></tr></thead><tbody>${body}</tbody>
 <tfoot><tr><td><b>Total (shown)</b></td><td></td><td></td><td></td><td></td>${ks.map(k => `<td><b>${vM(sumA(rows.map(x => x.m.monthly[k] || 0)))}</b></td>`).join('')}<td><b>${vM(sumA(rows.map(x => x.t)))}</b></td><td colspan="5"></td></tr></tfoot></table></div>
-<div class="sm" style="margin-top:10px">Revenue in USD from the data pack (client revenue; small differences to reported Commission revenue are unallocated). GMV and ROAS (GMV ÷ commission) are 2026 Jan–Aug from the data pack's net sales by client file; "perf." = fixed-fee client, ROAS on performance commission only. Migrated = moved to HeyMoon.ai, Commission revenue up to the move. Watch = on the Commission Summary watch list.</div></div>`;
+<div class="sm" style="margin-top:10px">Revenue in USD from the data pack (client revenue; small differences to reported Commission revenue are unallocated). GMV and ROAS (GMV ÷ commission) are ${C.g0 <= Lk ? mtRangeLab(C.g0, Lk) : '2026'} (client-level GMV starts in Jan-26), from the data pack's net sales by client file; "perf." = fixed-fee client, ROAS on performance commission only. Migrated = moved to HeyMoon.ai, Commission revenue up to the move. Watch = on the Commission Summary watch list.</div></div>`;
   const t = document.getElementById('cm-all'); if (t) t.addEventListener('click', e => { e.preventDefault(); state.commAll = !state.commAll; renderCommClients(); });
 }
 
@@ -2375,7 +2388,7 @@ function renderKpis() {
       ${card('Merchant CAC · ' + esc(sel.label) + mtCacTag(), fmt.money(CAC.cac), '<div class="muted small">' + (CAC.cost != null ? fmt.money(CAC.cost) + ' spend ÷ ' + fmt.int(CAC.n) + ' new brands that paid (incl. brands migrated from Commission)' : 'CAC sheet spend not available for this period (see Control)') + '</div>')}
     </div>
     <div class="grid g4" style="margin-top:14px">
-      ${card('GMV · ' + esc(sel.label), sel.gmv == null ? '—' : '$' + Math.round(sel.gmv / 1e6) + 'M', '<div class="muted small">net sales through the platform' + (sel.rev.total && sel.gmv ? ' · <span data-norename>ROAS ' + fmt.x(sel.gmv / sel.rev.total) + ' (GMV ÷ revenue)</span>; GMV is the platform total (scope to confirm)' : '') + '</div>')}
+      ${(() => { const C = commModel(), k0 = S.months.indexOf(sel.start), g = C.gmvR(k0, kEnd), ro = C.roasP(k0, kEnd); return card('Commission GMV · ' + esc(sel.label), g == null ? '—' : fmt.money(g), '<div class="muted small">net sales of Commission clients' + (ro ? ' · <span data-norename>ROAS ' + ro.r.toFixed(1) + '× (GMV ÷ commission' + (ro.a > k0 ? ', ' + mtRangeLab(ro.a, ro.b) : '') + ')</span>' : '') + '</div>'); })()}
       ${card('Active clients · ' + esc(sel.label), fmt.int(sel.active_end.total), split2('Commission', sel.active_end.legacy, 'ROAS', sel.active_end.roas))}
       ${(() => { const k0 = S.months.indexOf(sel.start), k1 = S.months.indexOf(sel.end); const inP = k => k >= k0 && k <= k1;
         const nw = I.nm.filter(b => inP(I.sinceK(b))), ch = I.nm.filter(b => inP(I.churnK(b))), mig = nw.filter(b => b.migrated);

@@ -112,3 +112,7 @@ development_treatment_by_month:          # [§9] Expensed | Capitalised
   2024-07..2024-12: Expensed
   2025-01..2025-12: Capitalised
   2026-01..: Expensed                    # may switch to Capitalised at YE
+
+gmv:                                     # V2 30-Nov-26: Commission GMV = GMV file minus HeyMoon.ai brands (names below spelt differently in the GMV file)
+  heymoon_aliases: ["Anfasic", "Purenbio- fons and splender"]
+  name_map: {"Charlotte Tilburry": "Charlotte Tilbury", "Bath and Body Works": "Bath & Body Works", "Noon - GZ": "Noon", "Sun & Sands Sports": "Sun & Sports", "Nayomi Dream": "Nayomi"}
