@@ -1317,6 +1317,7 @@ function renderHeyMoon() {
   const c = M_(k1), p = M_(pk1), w = W_(k0, k1), wp = W_(pk0, pk1);
   // ---- formatting helpers
   const dN = (a, b) => (a == null || b == null) ? '' : `<div class="val2" style="color:${a - b > 0 ? '#1F8A52' : a - b < 0 ? '#C0392B' : 'var(--ink-3)'}">${a - b > 0 ? '▲ +' : a - b < 0 ? '▼ −' : '■ '}${Math.abs(a - b)} <span class="sm" style="font-weight:400">vs ${pLab}</span></div>`;
+  const dGs = (n, ...a) => n >= 10 ? dG(...a) : dG(...a).replace(/color:#(1F8A52|C0392B)/, 'color:var(--ink-3)').replace(/(<\/div>)$/, ' <span style="font-weight:400">· small base, no colour</span>$1');   // small-base rule (30 Nov)
   const dG = (a, b, lower, kind, vsL) => { if (a == null || b == null || (kind !== 'pts' && !b)) return ''; const d = kind === 'pts' ? a - b : a / b - 1, good = lower ? d <= 0 : d >= 0;
     const t = kind === 'pts' ? (d >= 0 ? '+' : '−') + Math.abs(d * 100).toFixed(0) + ' pts' : (d >= 0 ? '+' : '−') + Math.abs(d * 100).toFixed(0) + '%';
     return `<div class="val2" style="color:${good ? '#1F8A52' : '#C0392B'}">${d >= 0 ? '▲' : '▼'} ${t} <span class="sm" style="font-weight:400">vs ${vsL || pLab}</span></div>`; };
@@ -1364,17 +1365,17 @@ ${TG.mode === 'track' ? hmTrack(TG, w.cac, vM) : `<div class="plan" style="borde
  ${tile('CAC · ' + rng(w.ew[0], w.ew[w.ew.length - 1]), vM(w.cac), wp ? dG(w.cac, wp.cac, true, null, wLab(wp)) : '', vM(w.csp) + ' ÷ ' + (w.cn || 0) + ' new brands' + (n < 3 ? ' · last 3 months (one month is too noisy)' : ''))}
  ${(() => { const cs = H.churnAt(k1), seg = (n, col) => n ? `<span style="flex:${n};background:${col}"></span>` : '', mo = x => x == null ? '—' : (x % 1 ? x.toFixed(1) : x) + (x === 1 ? ' month' : ' months');
    const bar = `<div style="display:flex;height:8px;border-radius:2px;overflow:hidden;margin:8px 0 6px">${seg(cs.pScaled, '#1F8A52')}${seg(cs.pLeft, '#C0392B')}${seg(cs.pNoPay, '#D99A1E')}${seg(cs.pPaying, '#8A8A8A')}</div>`;
-   return tile('Pilot outcomes · ' + lab(k1), vP(cs.conv) + ' <span style="font-size:15px;font-weight:500">scaled</span>', '', bar + `Of ${cs.pilots} pilots started ${cs.age}+ months ago: scaled ${cs.pScaled} · left ${cs.pLeft} (${vP(cs.l1rate)}) · at L1, not paid since ${cs.pNoPay}${cs.pPaying ? ' · at L1, paying ' + cs.pPaying : ''}. ${cs.young} newer pilots, too early to judge${cs.youngScaled ? ' (' + cs.youngScaled + ' already scaled)' : ''}.<br>Time to scale: median ${mo(cs.ttsMed)} · ${cs.tts.length} brands, ${cs.ttsMax != null && cs.ttsMax <= cs.age ? 'all within ' + cs.age : 'longest ' + mo(cs.ttsMax)}`); })()}
+   return tile('Pilot outcomes · all pilots 3+ months old · ' + lab(k1), vP(cs.conv) + ' <span style="font-size:15px;font-weight:500">scaled</span>', '', bar + `Of ${cs.pilots} pilots started ${cs.age}+ months ago: scaled ${cs.pScaled} · left ${cs.pLeft} (${vP(cs.l1rate)}) · at L1, not paid since ${cs.pNoPay}${cs.pPaying ? ' · at L1, paying ' + cs.pPaying : ''}. ${cs.young} newer pilots, too early to judge${cs.youngScaled ? ' (' + cs.youngScaled + ' already scaled)' : ''}.<br>Time to scale: median ${mo(cs.ttsMed)} · ${cs.tts.length} brands, ${cs.ttsMax != null && cs.ttsMax <= cs.age ? 'all within ' + cs.age : 'longest ' + mo(cs.ttsMax)}`); })()}
  ${tile('Upgrade rate · ' + rng(w.ew[0], w.ew[w.ew.length - 1]), vP(w.up.rate), wp ? dG(w.up.rate, wp.up.rate, false, 'pts', wLab(wp)) : '', w.up.up + ' of ' + w.up.act + ' brands moved up a ROAS level')}
  ${(() => { const cs = H.churnAt(k1); return tile('Churn · ' + lab(k1), vP(cs.rate), '<span class="sm">' + cs.ch + ' of ' + cs.paid + ' brands</span>', 'At L1: ' + cs.l1 + ' (see pilot outcomes) · After scaling: ' + cs.post + ' of ' + cs.scaledN + ' · ' + vP(cs.postAnn) + ' a year'); })()}
 </div><div class="g4" style="margin-top:14px">
  ${tile('ARPA · ' + lab(k1), vM(c.arpa), p ? dG(c.arpa, p.arpa) : '', vM(c.ar.arr && c.ar.arr.ROAS) + ' ARR ÷ ' + (c.payN || 0) + ' paying brands')}
- ${tile('ARR per scaled brand · ' + lab(k1), vM(c.aps), p ? dG(c.aps, p.aps) : '', 'Scaled-brand ARR ÷ ' + c.spN + ' scaled brands that paid in the last 3 months')}
- ${tile('Spend per scaled brand · to ' + lab(k1), c.spm != null ? c.spm.toFixed(1) + '×' : '—', p ? dG(c.spm, p.spm) : '', 'Average paid to date by the ' + c.p1n + ' brands that scaled from Phase 1, vs the $1,000 Phase 1')}
+ ${tile('ARR per scaled brand · ' + lab(k1), vM(c.aps), p ? dGs(c.spN, c.aps, p.aps) : '', 'Scaled-brand ARR ÷ ' + c.spN + ' scaled brands that paid in the last 3 months')}
+ ${tile('Spend per scaled brand · to ' + lab(k1), c.spm != null ? c.spm.toFixed(1) + '×' : '—', p ? dGs(c.p1n, c.spm, p.spm) : '', 'Average paid to date by the ' + c.p1n + ' brands that scaled from Phase 1, vs the $1,000 Phase 1')}
  ${tile('NRR · ' + (w.nrr ? rng(w.ew[0], w.ew[w.ew.length - 1]) : '—'), vP(w.nrr && w.nrr.nrr), wp && wp.nrr && w.nrr ? dG(w.nrr.nrr, wp.nrr.nrr, false, 'pts', wLab(wp)) : '', w.nrr ? 'GRR ' + vP(w.nrr.grr) + ' · ' + w.nrr.cohort + ' brands: ' + vM(w.nrr.base) + ' → ' + vM(w.nrr.now) : 'Needs a prior window')}
 </div>
 <div class="strip"><span>LTV <b>${vM(c.ltv)}</b> (ARPA × ${vP(NM_MARGIN)} ÷ ${vP(c.churn)} churn)</span><span>Fully loaded CAC <b>${vM(c.cac)}</b> (${vM(c.spend)} ÷ ${c.cacN} brands since ${lab(Math.max(0, launchK))})</span><span>LTV / CAC <b>${fmt.x(c.ltvcac)}</b></span><span>Payback <b>${fmt.mo(c.payback)}</b></span></div></div>
-<div class="sec"><h2 class="st">Funnel · brands that started Phase 1 in ${cLab}, where they are now</h2><div class="cd">${fBar}
+<div class="sec"><h2 class="st">Funnel · brands that started Phase 1 in ${cLab}, where they are now</h2><p class="sm" style="margin:-6px 0 10px">This period's starts only, whatever their age. The pilot outcomes tile above is different: every pilot started at least 3 months ago, so its rates are settled.</p><div class="cd">${fBar}
 <table class="fun" style="width:100%;border-collapse:collapse"><thead><tr><th>Stage (at ${lab(Lk)})</th><th>Brands</th><th>Share</th></tr></thead><tbody>
 ${fRow('Scaled, still active', fS, '#1F8A52')}${fRow('Scaled, then lost', fLS, '#8A5A12')}${fRow('In Phase 1, started in the last 3 months', fPr, '#E8401C')}${fRow('In Phase 1 for 3+ months', fPo, '#F0997B')}${fRow('Lost at Phase 1', fLP, 'var(--ink-3)')}
 <tr><td><b>Started on Phase 1</b>${cohMig.length ? ' <span class="sm">(incl. ' + cohMig.length + ' migrated from Commission)</span>' : ''}</td><td><b>${coh.length}</b></td><td></td></tr>
@@ -1708,7 +1709,8 @@ function renderOverview() {
   // ---- red / amber / green (agreed 26 Nov): vs plan where a target exists (HeyMoon.ai 2027 plan pace), otherwise vs last year (HeyMoon.ai: vs previous quarter); hard lines for runway and NRR; grey when the base is under 10 brands
   const SMALL = 10;
   const ragCmp = (a, b, lower) => { if (a == null || b == null || !b) return null; const d = lower ? (b - a) / Math.abs(b) : (a - b) / Math.abs(b); return d >= 0 ? 'g' : d >= -0.1 ? 'a' : 'r'; };
-  const ragNrr = x => x == null ? null : x >= 1.1 ? 'g' : x >= 1 ? 'a' : 'r', ragRunway = x => x == null ? null : x >= 12 ? 'g' : x >= 6 ? 'a' : 'r';
+  // NRR: green 110%+ and not down more than 10 pts on the comparison (30 Nov)
+  const ragNrr = (x, prev) => x == null ? null : x >= 1.1 ? ((prev != null && x - prev < -0.10) ? 'a' : 'g') : x >= 1 ? 'a' : 'r', ragRunway = x => x == null ? null : x >= 12 ? 'g' : x >= 6 ? 'a' : 'r';
   const RC = { g: '#1F8A52', a: '#D99A1E', r: '#C0392B' };
   const dot = r => r ? `<span title="${{ g: 'on track', a: 'watch', r: 'off track' }[r]}" style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${RC[r]}"></span>` : '<span title="no colour: small base or no comparison" style="display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink-3)"></span>';
   const chg = (a, b, kind) => (a == null || b == null) ? '—' : kind === 'pts' ? ((a - b) >= 0 ? '+' : '−') + Math.abs((a - b) * 100).toFixed(0) + ' pts' : kind === 'n' ? ((a - b) >= 0 ? '+' : '−') + fmt.int(Math.abs(a - b)) : !b ? '—' : ((a / b - 1) >= 0 ? '+' : '−') + Math.abs((a / b - 1) * 100).toFixed(0) + '%';
@@ -1739,11 +1741,11 @@ function renderOverview() {
   }
   ['st', 'sc', 'arr'].forEach(k => pc[k].rg = ragCmp(pc[k].a, pc[k].t));
   const retBase = ha.l2, nrrQ = cq.nrr && cq.nrr.nrr, nrrBase = cq.nrr && cq.nrr.rows ? cq.nrr.rows.length : null;
-  const chs = H.churnAt(k1), chsP = H.churnAt(k1 - 3), l1Rg = chs.pilots >= SMALL ? ragCmp(chs.l1rate, chsP.l1rate, true) : null, postRg = chs.scaledN >= SMALL ? ragCmp(chs.postAnn, H.planCfg.churn, true) : null;   // churn split (30 Nov); after scaling vs the plan's scaled churn
-  const retRg = retBase >= SMALL ? ragCmp(ha.l2ret, hp.l2ret) : null, nrrRg = nrrBase != null && nrrBase >= SMALL ? ragNrr(nrrQ) : null;
+  const chs = H.churnAt(k1), chsP = H.churnAt(k1 - 3), l1Rg = (chs.pilots >= SMALL && chsP.pilots >= SMALL) ? ragCmp(chs.l1rate, chsP.l1rate, true) : null, postRg = chs.scaledN >= SMALL ? ragCmp(chs.postAnn, H.planCfg.churn, true) : null;   // churn split (30 Nov); after scaling vs the plan's scaled churn
+  const retRg = retBase >= SMALL ? ragCmp(ha.l2ret, hp.l2ret) : null, nrrRg = nrrBase != null && nrrBase >= SMALL ? ragNrr(nrrQ, pq.nrr && pq.nrr.nrr) : null;
   // ---- Commission
   const R = CM.R, cRev = R(k0, k1), cRevL = R(ly0, ly1), exO = (a, b) => a < 0 ? null : sumA(CM.ms.filter(m => !CM.isO(m)).map(m => CM.rv(m, a, b))), xo = exO(k0, k1), xoL = exO(ly0, ly1);
-  const cNrr = CM.nrrAt(k1), cNrrL = CM.nrrAt(k1 - 12), sh = CM.shares(k0, k1);
+  const cNrr = CM.nrrAt(k1), cNrrL = CM.nrrAt(k1 - 12), cNrrP = CM.nrrAt(k1 - 3), cNrrRg = ragNrr(cNrr && cNrr.nrr, cNrrP && cNrrP.nrr), sh = CM.shares(k0, k1);
   const prov = (M.control.ounass.provisional_months || []).filter(m => !state.confirmed.has(m)), provIn = prov.filter(m => { const k = mtMonthK(m); return k >= k0 && k <= k1; });
   // ---- Creators
   const crAct = CR.active[k1], crActL = k1 >= 12 ? CR.active[k1 - 12] : null, crNew = sumK(CR.first_active, k0, k1), crNewL = sumK(CR.first_active, ly0, ly1), crRec = sumK(CR.coh_rec, k0, k1), crRecL = sumK(CR.coh_rec, ly0, ly1);
@@ -1766,10 +1768,14 @@ function renderOverview() {
     if (pc.arr.rg && pc.arr.rg !== 'g') bits.push('ARR ' + pc.arr.txt);
     const hq = hWatch.find(x => H.isScaled(x.br, k1)); if (hq) bits.push(`${esc(hq.br.name)} (scaled) no payment for ${k1 - hq.l} months`);
     if (bits.length) att.push({ area: 'HeyMoon.ai', o: 0, rg: worst(rs), t: (worst(rs) ? `behind the ${TY} plan pace: ` : '') + bits.join('; '), pg: 'heymoon' }); }
-  { const bits = [], rs = [ragCmp(cRev, cRevL), ragNrr(cNrr && cNrr.nrr), ragCmp(xo, xoL)];
-    if (rs[0] === 'r') bits.push(`revenue ${chg(cRev, cRevL)} vs ${lyLab}`); if (rs[1] === 'r') bits.push(`NRR ${vP(cNrr && cNrr.nrr)}`); if (rs[2] === 'r') bits.push(`excl. Ounass ${chg(xo, xoL)}`);
+  { const bits = [], rs = [ragCmp(cRev, cRevL), cNrrRg, ragCmp(xo, xoL)];
+    if (rs[0] === 'r') bits.push(`revenue ${chg(cRev, cRevL)} vs ${lyLab}`); if (rs[1] === 'r') bits.push(`NRR ${vP(cNrr && cNrr.nrr)}` + (cNrr && cNrrP && cNrr.nrr - cNrrP.nrr < -0.10 ? `, down ${Math.round((cNrrP.nrr - cNrr.nrr) * 100)} pts from ${vP(cNrrP.nrr)} three months earlier` : '')); if (rs[2] === 'r') bits.push(`excl. Ounass ${chg(xo, xoL)}`);
+    const gC = CM.gmvR(k0, k1), gL = CM.gmvR(ly0, ly1), gGr = gC != null && gL ? gC / gL - 1 : null, rGr = cRev != null && cRevL ? cRev / cRevL - 1 : null, extra = [];
+    if (gGr != null && rGr != null && (rGr - gGr > 0.10 || (gGr < -0.05 && rGr >= 0))) extra.push(`GMV ${chg(gC, gL)} vs ${lyLab} while revenue ${chg(cRev, cRevL)}`);
+    if (rs[1] !== 'r' && cNrr && cNrrP && cNrr.nrr - cNrrP.nrr < -0.10) extra.push(`NRR ${vP(cNrr.nrr)}, down ${Math.round((cNrrP.nrr - cNrr.nrr) * 100)} pts from ${vP(cNrrP.nrr)} three months earlier`);
+    bits.push(...extra);
     const cb = cWatch[0]; if (cb) bits.push(`${esc(cb.m.name)} ${cb.drop ? 'last 3 months ' + vPct(cb.b / cb.a - 1) + ' vs a year earlier' : 'no payment for ' + cb.q + ' months'}`);
-    if (bits.length) att.push({ area: 'Commission', o: 1, rg: rs.includes('r') ? 'r' : null, t: bits.join('; '), pg: 'commission' }); }
+    if (bits.length) att.push({ area: 'Commission', o: 1, rg: rs.includes('r') ? 'r' : (extra.length ? 'a' : null), t: bits.join('; '), pg: 'commission' }); }
   { const rr = ragRunway(runway); if (rr === 'r' || rr === 'a') att.push({ area: 'Company', o: 2, rg: rr, t: `cash runway ${runway.toFixed(1)} months (cash ${vM(cash.balance_usd)} at ${cash.as_of || '—'}, burn ${vM(cash.monthly_burn_usd)}/mo)`, pg: 'investor' }); }
   { const bits = [], rs = [ragCmp(crRec, crRecL), ragCmp(crNew, crNewL), ragCmp(crAct, crActL)];
     if (rs[0] === 'r') bits.push(`recruited ${chg(crRec, crRecL)} vs ${lyLab}`); if (rs[1] === 'r') bits.push(`new active ${chg(crNew, crNewL)}`); if (rs[2] === 'r') bits.push(`active ${chg(crAct, crActL)} vs a year ago`);
@@ -1793,7 +1799,7 @@ function renderOverview() {
     ['HeyMoon.ai', 'NRR · ' + qLb, vP(nrrQ), 'vs ' + qPb + ' · ' + vN(nrrBase) + ' brands', chg(nrrQ, pq.nrr && pq.nrr.nrr, 'pts'), nrrRg, 'heymoon'],
     ['Commission', 'Revenue · ' + cLab + (provIn.length ? ' (provisional)' : ''), vM(cRev), 'vs ' + lyLab, chg(cRev, cRevL), ragCmp(cRev, cRevL), 'commission'],
     ['Commission', 'Revenue excl. Ounass · ' + cLab, vM(xo), 'vs ' + lyLab, chg(xo, xoL), ragCmp(xo, xoL), 'commission'],
-    ['Commission', 'NRR · ' + rng(k1 - 2, k1), vP(cNrr && cNrr.nrr), 'vs a year earlier', chg(cNrr && cNrr.nrr, cNrrL && cNrrL.nrr, 'pts'), ragNrr(cNrr && cNrr.nrr), 'commission'],
+    ['Commission', 'NRR · ' + rng(k1 - 2, k1), vP(cNrr && cNrr.nrr), 'vs a year earlier', chg(cNrr && cNrr.nrr, cNrrL && cNrrL.nrr, 'pts'), cNrrRg, 'commission'],
     ['Creators', 'Active creators · ' + lab(k1), vN(crAct), 'vs ' + lab(k1 - 12), chg(crAct, crActL), ragCmp(crAct, crActL), 'creators'],
     ['Creators', 'New active · ' + cLab, vN(crNew), 'vs ' + lyLab, chg(crNew, crNewL), ragCmp(crNew, crNewL), 'creators'],
     ['Creators', 'Recruited · ' + cLab, vN(crRec), 'vs ' + lyLab, chg(crRec, crRecL), ragCmp(crRec, crRecL), 'creators'],
@@ -1818,6 +1824,8 @@ function renderOverview() {
   const sub = s => `<span class="sm" style="font-size:14px;font-weight:400">${s}</span>`;
   root.innerHTML = commCss() + css + `<div class="inv cm ov" data-norename>
 <p class="eb" style="margin:0">Management summary</p><h1 style="margin-top:4px">MoonTech · ${per.label || cLab}</h1>
+${k1 < Lk ? (() => { const hL = H.at(Lk), tL = S.arr_blended ? S.arr_blended[Lk] : null, cL = R(Lk, Lk), cLy = R(Lk - 12, Lk - 12);   // latest-month line (30 Nov): management see the same date as investors
+  return `<div class="cd" style="margin-top:10px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;border-left:3px solid var(--coral)"><b>Latest month loaded: ${lab(Lk)}</b><span>Total ARRR ${vM(tL)}</span><span>HeyMoon.ai ARRR ${vM(hL.arr)} · ${vN(hL.scaled)} scaled brands</span><span>Commission revenue ${vM(cL)} (${chg(cL, cLy)} vs ${lab(Lk - 12)}${prov.includes(S.months[Lk]) ? ', provisional' : ''})</span><a href="#" id="ov-latest" style="margin-left:auto">Show ${lab(Lk)} →</a></div>`; })() : ''}
 <div class="cd" style="padding:0;display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px">
  ${strip('Company revenue · ' + cLab, vM(revC), chg(revC, revL) + ' vs ' + lyLab, ragCmp(revC, revL), 'kpis')}
  ${strip('Total ARR · ' + lab(k1) + ' · seasonally adjusted', vM(arrT), chg(arrT, arrTL) + ' vs ' + lab(k1 - 12), ragCmp(arrT, arrTL), 'kpis')}
@@ -1835,7 +1843,7 @@ function renderOverview() {
    + hrow('Churn after scaling', vP(chs.postAnn), chg(chs.postAnn, chsP.postAnn, 'pts'), chs.post + ' of ' + chs.scaledN + ' · plan ' + vP(H.planCfg.churn) + ' a year', postRg) + '</tbody>')}
  ${col('cm', 'Commission', 'commission', vM(cRev) + ' ' + sub('revenue · ' + cLab) + (provIn.length ? '<span class="tag" title="Includes the Ounass buffer; Ounass takes about 60 days to confirm">provisional</span>' : ''), chg(cRev, cRevL) + ' vs ' + lyLab, ragCmp(cRev, cRevL),
    `Excluding Ounass, revenue is ${chg(xo, xoL)} on ${lyLab}. Ounass is ${vP(sh.top1)} of client revenue${provIn.length ? '; ' + provIn.map(fmt.month).join(' and ') + ' provisional' : ''}.`,
-   '<tbody>' + mrow('NRR · ' + rng(k1 - 2, k1), vP(cNrr && cNrr.nrr), chg(cNrr && cNrr.nrr, cNrrL && cNrrL.nrr, 'pts') + ' vs a year earlier', ragNrr(cNrr && cNrr.nrr))
+   '<tbody>' + mrow('NRR · ' + rng(k1 - 2, k1), vP(cNrr && cNrr.nrr), chg(cNrr && cNrr.nrr, cNrrL && cNrrL.nrr, 'pts') + ' vs a year earlier', cNrrRg)
    + mrow('Revenue excl. Ounass', vM(xo), chg(xo, xoL) + ' vs ' + lyLab, ragCmp(xo, xoL)) + '</tbody>',
    `<p class="eb" style="margin:14px 0 4px">Top 5 clients · ${cLab}</p><table class="sc" style="width:100%"><tbody>${top5}</tbody></table>`)}
  ${col('cr', 'Creators', 'creators', vN(crAct) + ' ' + sub('active · ' + lab(k1)), chg(crAct, crActL) + ' vs ' + lab(k1 - 12), ragCmp(crAct, crActL),
@@ -1847,9 +1855,10 @@ function renderOverview() {
 <div class="sec" style="margin-top:22px"><h2 class="st">Needs attention</h2><div class="cd">${att.length ? '<ol style="margin:0;padding-left:20px">' + att.slice(0, 5).map(x => `<li style="margin:6px 0">${dot(x.rg)}&nbsp; <b>${x.area}:</b> ${x.t} · <a href="#" data-goto="${x.pg}">open</a></li>`).join('') + '</ol>' : '<p class="sm" style="margin:0">Nothing flagged.</p>'}</div></div>
 <p class="sm" style="margin-top:14px">${prov.length ? 'Ounass ' + prov.map(fmt.month).join(' and ') + ' provisional (' + (addbackActive() ? 'buffer added back' : 'buffer held') + ')' : 'No provisional months'} · checks ${pass}/${cs.length} · colours: HeyMoon.ai starts, scaled brands and ARR vs the ${TY} plan pace; other HeyMoon.ai measures vs last quarter; Commission and Creators vs last year; NRR and runway on fixed lines; hollow dot = base under ${SMALL} brands or no comparison · <a href="#" data-goto="control">Control</a></p>
 <details style="margin-top:14px"><summary>Full scorecard (${cnt('g')} green · ${cnt('a')} amber · ${cnt('r')} red)</summary><div class="cd" style="padding:0;margin-top:8px"><table class="sc"><thead><tr><th style="text-align:left">Area</th><th style="text-align:left">Metric</th><th>Value</th><th>Change</th><th style="text-align:left">Compared with</th><th style="text-align:center">Status</th><th></th></tr></thead><tbody>${tRows}</tbody></table></div>
-<p class="sm" style="margin-top:6px">Green = better than the comparison or plan pace; amber = up to 10% worse; red = more than 10% worse. NRR: green 110%+, amber 100–110%, red under 100%. Runway: green 12+ months, amber 6–12, red under 6.</p></details>
+<p class="sm" style="margin-top:6px">Green = better than the comparison or plan pace; amber = up to 10% worse; red = more than 10% worse. NRR: green 110%+ and not down more than 10 pts on the comparison, amber 100–110% (or 110%+ but down more than 10 pts), red under 100%. Small bases (under 10 brands in either period) get no colour. Runway: green 12+ months, amber 6–12, red under 6.</p></details>
 </div>`;
   root.querySelectorAll('[data-goto]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const b = document.querySelector('#tabs button[data-page="' + a.dataset.goto + '"]'); if (b) b.click(); }));
+  { const lt = document.getElementById('ov-latest'); if (lt) lt.addEventListener('click', e => { e.preventDefault(); setPeriod('M:' + M.latest_month); }); }
 }
 
 function renderAnnual() {
