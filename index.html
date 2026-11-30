@@ -66,7 +66,7 @@ nav.tabs::-webkit-scrollbar{display:none}
 nav.tabs button{appearance:none;border:0;background:transparent;color:var(--ink-3);font:inherit;font-weight:500;font-size:13px;padding:12px 14px 11px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;letter-spacing:.01em}
 nav.tabs button:hover{color:var(--ink)}
 nav.tabs button.active{color:var(--ink);border-bottom-color:var(--coral)}
-nav.tabs button .n{font-size:10px;color:var(--ink-4);margin-right:6px;letter-spacing:.08em}
+#page-performance::before,#page-segmentation::before{content:'Old page, kept for reference until management has used the new pages for a month. The new pages (Company, HeyMoon.ai, Commission, Creators) replace it.';display:block;margin:0 0 14px;padding:8px 12px;border-left:3px solid var(--ink-4);background:rgba(0,0,0,.035);font-size:12.5px;color:var(--ink-3)}nav.tabs.groups button{font-size:14px;font-weight:600;padding:12px 16px 10px}nav.tabs.groups button.old{margin-left:auto;font-weight:500;font-size:12px;color:var(--ink-4)}nav.tabs.sub{border-top:0;background:rgba(0,0,0,.025)}nav.tabs.sub button{font-size:12.5px;padding:8px 14px 7px}nav.tabs.sub button[hidden]{display:none}nav.tabs.sub.one{display:none}nav.tabs button .n{font-size:10px;color:var(--ink-4);margin-right:6px;letter-spacing:.08em}
 
 /* ---- controls */
 .controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:14px 0 6px}
@@ -258,20 +258,28 @@ footer{border-top:1px solid var(--rule);padding:18px 0 40px;font-size:11.5px;col
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
       </button>
     </div>
-    <nav class="tabs" id="tabs">
-      <button data-page="overview"><span class="n">00</span>Management summary (draft)</button>
-      <button data-page="kpis" class="active"><span class="n">01</span>KPIs</button>
-      <button data-page="investor"><span class="n">02</span>Investor Dashboard</button>
-      <button data-page="heymoon"><span class="n">02b</span>HeyMoon.ai (draft)</button>
-      <button data-page="commission"><span class="n">02c</span>Commission (draft)</button>
-      <button data-page="commclients"><span class="n">02d</span>Commission clients (draft)</button>
-      <button data-page="creators"><span class="n">02e</span>Creators (draft)</button>
-      <button data-page="financials"><span class="n">03</span>Financials</button>
-      <button data-page="performance"><span class="n">04</span>Business Performance</button>
-      <button data-page="segmentation"><span class="n">05</span>Client Segmentation</button>
-      <button data-page="ladder"><span class="n">06</span>ROAS Ladder</button>
-      <button data-page="cac"><span class="n">07</span>CAC</button>
-      <button data-page="control"><span class="n">08</span>Control &amp; data quality</button>
+    <nav class="tabs groups" id="groups">
+      <button data-group="company">Company</button>
+      <button data-group="heymoon">HeyMoon.ai</button>
+      <button data-group="commission">Commission</button>
+      <button data-group="creators">Creators</button>
+      <button data-group="control">Control</button>
+      <button data-group="old" class="old" title="Kept for reference until management has used the new pages; to be removed">Old pages</button>
+    </nav>
+    <nav class="tabs sub" id="tabs">
+      <button data-page="overview" data-group="company">Overview</button>
+      <button data-page="kpis" data-group="company">KPIs</button>
+      <button data-page="investor" data-group="company">Investor</button>
+      <button data-page="financials" data-group="company">Financials</button>
+      <button data-page="heymoon" data-group="heymoon">Summary</button>
+      <button data-page="ladder" data-group="heymoon">ROAS Ladder</button>
+      <button data-page="cac" data-group="heymoon">CAC</button>
+      <button data-page="commission" data-group="commission">Summary</button>
+      <button data-page="commclients" data-group="commission">Clients</button>
+      <button data-page="creators" data-group="creators">Creators</button>
+      <button data-page="control" data-group="control">Control &amp; data quality</button>
+      <button data-page="performance" data-group="old">Business Performance</button>
+      <button data-page="segmentation" data-group="old">Client Segmentation</button>
     </nav>
   </div>
 </header>
@@ -320,7 +328,7 @@ footer{border-top:1px solid var(--rule);padding:18px 0 40px;font-size:11.5px;col
 /* ============================================================ state + data */
 const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 const state = {
-  page: LS('mm.page') || 'kpis', view: LS('mm.view') || 'seg', buffer: LS('mm.buffer2') || 'off',
+  page: LS('mm.page2') || 'overview', view: LS('mm.view') || 'seg', buffer: LS('mm.buffer2') || 'off',
   finView: LS('mm.finview') || 'pnl2026', perfView: LS('mm.perfview') || 'trends', segModel: LS('mm.segmodel') || 'all', showConc: LS('mm.showconc') === '1',
   period: null, year: null, confirmed: null, cap: null, theme: LS('mm.theme'), segPick: null
 };
@@ -533,7 +541,10 @@ function buildControls() {
   document.getElementById('foot-l').textContent = `MoonTech Monthly Model · spec ${M.spec_version} · built ${M.built} · update date ${fmt.month(M.latest_month)} · source: ${M.source || 'data pack'}`;
 }
 function bindUI() {
-  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => { state.page = b.dataset.page; LS('mm.page', state.page); showPage(); }));
+  document.querySelectorAll('#groups button').forEach(b => b.addEventListener('click', () => { const g = b.dataset.group, last = LS('mm.grp.' + g), pages = [...document.querySelectorAll('#tabs button')].filter(x => x.dataset.group === g).map(x => x.dataset.page);
+    state.page = pages.includes(last) ? last : pages[0]; LS('mm.page2', state.page); showPage(); }));
+  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => LS('mm.grp.' + b.dataset.group, b.dataset.page)));
+  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => { state.page = b.dataset.page; LS('mm.page2', state.page); showPage(); }));
   document.querySelectorAll('#ctl-view button').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.v; LS('mm.view', state.view); document.querySelectorAll('#ctl-view button').forEach(x => x.classList.toggle('on', x === b)); renderAll(); }));
   document.querySelectorAll('#ctl-buffer button').forEach(b => b.addEventListener('click', () => { state.buffer = b.dataset.v; LS('mm.buffer2', state.buffer); document.querySelectorAll('#ctl-buffer button').forEach(x => x.classList.toggle('on', x === b)); mergeData(); renderAll(); if (typeof window.mtRerenderPnl === 'function') window.mtRerenderPnl(); }));
   document.querySelectorAll('#ctl-finview button').forEach(b => b.addEventListener('click', () => { state.finView = b.dataset.v; LS('mm.finview', state.finView); document.querySelectorAll('#ctl-finview button').forEach(x => x.classList.toggle('on', x === b)); showPage(); }));
@@ -554,13 +565,16 @@ function bindUI() {
 }
 const PAGES = ['overview', 'kpis', 'investor', 'heymoon', 'commission', 'commclients', 'creators', 'financials', 'performance', 'segmentation', 'ladder', 'cac', 'control'];
 function showPage() {
-  if (!PAGES.includes(state.page)) state.page = 'kpis';
+  if (!PAGES.includes(state.page)) state.page = 'overview';
   // HeyMoon.ai page opens on the latest complete quarter (agreed 25 Nov 2026), once per visit and only if the period is still the default 12 months
   if (state.page === 'overview' && !state.ovDefaulted) { state.ovDefaulted = true; const L_ = M.latest_month, y = +L_.slice(0, 4), m = +L_.slice(5, 7), q = Math.floor(m / 3), key = q ? 'Q:' + y + '-Q' + q : 'Q:' + (y - 1) + '-Q4';
     if (state.period === 'TTM:' + L_ && ensurePeriod(key)) setPeriod(key); }   // management summary opens on the latest complete quarter (26 Nov, Kareem)
   if (state.page === 'heymoon' && !state.hmDefaulted) { state.hmDefaulted = true; const L_ = M.latest_month, y = +L_.slice(0, 4), m = +L_.slice(5, 7), q = Math.floor(m / 3), key = q ? 'Q:' + y + '-Q' + q : 'Q:' + (y - 1) + '-Q4';
     if (state.period === 'TTM:' + L_ && ensurePeriod(key)) setPeriod(key); }
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.page === state.page));
+  { const tb = document.querySelector('#tabs button[data-page="' + state.page + '"]'), g = tb ? tb.dataset.group : 'company', subs = [...document.querySelectorAll('#tabs button')];   // two-level navigation (30 Nov 2026)
+    document.querySelectorAll('#groups button').forEach(b => b.classList.toggle('active', b.dataset.group === g));
+    subs.forEach(b => b.hidden = b.dataset.group !== g); document.getElementById('tabs').classList.toggle('one', subs.filter(b => b.dataset.group === g).length < 2); }
   document.querySelectorAll('section.page').forEach(s => s.classList.toggle('active', s.id === 'page-' + state.page));
   const ctl = document.getElementById('controls');
   const liveReport = state.page === 'ladder' || state.page === 'cac';
@@ -971,12 +985,12 @@ function renderInvestor() {
   const diffNote = cst.diffs && cst.diffs.length ? ` <b class="neg">CAC sheet brand count differs from the dashboard (${cst.sheet == null ? '—' : fmt.int(cst.sheet)} vs ${cst.ours}); see Control.</b>` : '';
   const gx = (a, b) => (a != null && b) ? a / b - 1 : null, px = (a, b) => (a != null && b != null) ? a - b : null;
   const gcell = (v, kind, lower, vs) => { if (v == null) return '<td class="na">—</td>'; const good = lower ? v <= 0 : v >= 0; const txt = kind === 'pts' ? (v * 100 >= 0 ? '+' : '') + (v * 100).toFixed(1) + ' pts' : fmt.pctS(v); return `<td class="${good ? 'pos' : 'neg'}">${txt}${vs ? '<br><span class="muted small">vs ' + vs + '</span>' : ''}</td>`; };
-  const pv = (v, f) => `<td class="plan">${v == null ? 'n/a' : f(v)}</td>`;
+  const pv = () => '';   // v7.1 plan columns (YE / Y5) removed 30 Nov 2026 (Kareem); the 2027 plan lives on the Investor path and the summary pages
   const R = (metric, v, f, gv, gk, lower, date, ye, y5, def, vs) => `<tr><td>${metric}</td>${td(v, f)}${gk === 'na' ? '<td class="na">n/a</td>' : gcell(gv, gk, lower, vs)}<td class="muted small">${date}</td>${pv(ye, f)}${pv(y5, f)}<td class="muted small" style="text-align:left;white-space:normal;min-width:300px">${def}</td></tr>`;
-  const SEC = label => `<tr class="sec"><td colspan="7">${label}</td></tr>`;
+  const SEC = label => `<tr class="sec"><td colspan="5">${label}</td></tr>`;
   const fm = money, i0 = fmt.int, w3 = ks => mtRangeLab(ks[0], ks[2]);
   const cW = win(Lk - 2, Lk), pW = win(Lk - 5, Lk - 3);
-  let T = `<table class="t"><thead><tr><th style="text-align:left">Metric</th><th>Current</th><th>Growth</th><th>Date</th><th class="plan">YE ${PL.yr}</th><th class="plan">Y5 (${py5.year})</th><th style="text-align:left">Definition</th></tr></thead><tbody>`;
+  let T = `<table class="t"><thead><tr><th style="text-align:left">Metric</th><th>Current</th><th>Growth</th><th>Date</th><th style="text-align:left">Definition</th></tr></thead><tbody>`;
   T += SEC('HeyMoon.ai');
   T += R('ARR', c.arr, fm, gx(c.arr, p.arr), 'g', false, asOf, pye.arr, py5.arr, `Revenue ${w3(cW)} (${fmt.moneyFull(c.qrev)}) × 4; growth vs. the same at ${m3} (${fmt.moneyFull(p.qrev)} × 4).`, m3);
   T += R('YTD revenue', c.ytd, fm, gx(c.qrev, p.qrev), 'g', false, asOf, pye.ytd, null, `HeyMoon.ai revenue Jan–${asOf}, net of refunds; growth = ${w3(cW)} (${fmt.money(c.qrev)}) vs. ${w3(pW)} (${fmt.money(p.qrev)}).`, w3(pW));
@@ -1225,7 +1239,7 @@ ${prov.length ? `<dt>Provisional</dt><dd>Total company figures include an estima
 <p class="sm" style="margin-top:20px">MoonTech · Confidential · figures in USD · data as of ${asOf}</p>
 </div>`;
   root.innerHTML = invHTML + `<div style="margin-top:40px;padding-top:18px;border-top:2px dashed var(--rule)"><p class="eyebrow">Management only · not in the investor download</p><details class="card" style="margin-top:16px"><summary><span class="eyebrow">Full metrics and definitions · Summary sheet</span> <span class="muted small">(click to open)</span></summary><div class="tblwrap" style="margin-top:12px">${T}</div>
-    <div class="note">Point-in-time metrics are at ${asOf} with growth vs. 3 months earlier (${m3}); NRR and upgrade rate compare calendar quarters (${qN} vs. ${qP}) and move once a quarter; total company growth is year on year. Each growth cell names its comparison. Total company ARR and revenue include the Ounass buffer add-back on unconfirmed months; the header buffer switch does not apply to this page. YE ${PL.yr} and Y5 are projections: ${esc(mtPlan().source)} (see Plan below). HeyMoon.ai = ROAS-priced brands incl. Jetour; Touche Prive (Nov-25 pre-launch test) excluded.</div></details>` + cashCard + '</div>';
+    <div class="note">Point-in-time metrics are at ${asOf} with growth vs. 3 months earlier (${m3}); NRR and upgrade rate compare calendar quarters (${qN} vs. ${qP}) and move once a quarter; total company growth is year on year. Each growth cell names its comparison. Total company ARR and revenue include the Ounass buffer add-back on unconfirmed months; the header buffer switch does not apply to this page. HeyMoon.ai = ROAS-priced brands incl. Jetour; Touche Prive (Nov-25 pre-launch test) excluded.</div></details>` + cashCard + '</div>';
   mtInvExportBind();
   try { const qs = []; for (let k = 2; k <= I.qEnd; k += 3) if (S.months[k] >= '2026-01') qs.push(k);
     const lab = qs.map(k => qLab([k - 2, k - 1, k])).concat(PL.quarters.map(x => x.lab));
@@ -1308,7 +1322,7 @@ function renderHeyMoon() {
   const ladRows = groups.map(([l, f]) => { const g = liveNow.filter(f); const a = sum(g.map(br => paid3(br, Lk))) * 4; return g.length ? `<tr><td>${l}</td><td>${g.length}</td><td>${vM(a)}</td><td>${arrNow ? vP(a / arrNow) : '—'}</td><td>${g.filter(movedUp).length || ''}</td></tr>` : ''; }).join('');
   const css = `<style>.hm .fun td,.hm .fun th{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;font-size:13.5px}.hm .fun td:first-child,.hm .fun th:first-child{text-align:left}.hm .fun th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600}.hm .strip{display:flex;gap:28px;flex-wrap:wrap;margin-top:12px;padding:12px 18px;background:var(--card);border:1px solid var(--rule);border-radius:4px;font-size:13px;color:var(--ink-2)}.hm .strip b{color:var(--ink)}.hm .plan{border-left:3px solid #E8401C;background:var(--card);padding:12px 18px;margin-top:14px;font-size:14px}.hm .g2c{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}@media(max-width:900px){.hm .g2c{grid-template-columns:1fr}}</style>`;
   root.innerHTML = css + `<div class="inv hm">
-<p class="eb" style="margin:0">HeyMoon.ai · summary · draft</p><h1 style="margin-top:4px">HeyMoon.ai · ${per.label || cLab}</h1>
+<p class="eb" style="margin:0">HeyMoon.ai · summary</p><h1 style="margin-top:4px">HeyMoon.ai · ${per.label || cLab}</h1>
 <p class="lead">Period from the header. Each figure is compared with the previous period of the same length (${pLab}). Year-on-year comparisons switch on from Jan-27.</p>
 <div class="sec" style="margin-top:8px"><h2 class="st">Growth</h2><div class="g4">
  ${hot('ARR · ' + lab(k1), vM(c.arr), p ? dG(c.arr, p.arr) : '', 'Revenue in ' + cLab + ': ' + vM(w.rev) + ' · ARR = last 3 months × 4')}
@@ -1465,7 +1479,7 @@ function renderCommission() {
 <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:10px">${a0 <= k1 ? mtTgtCell('Revenue · ' + rng(a0, k1), aP, tP, vM) : ''}${mtTgtCell('Revenue · year to date', aY, tY, vM)}</div></div>`; })();
   const ce = k1, cs = Math.max(0, ce - 23), ks = win(cs, ce);
   root.innerHTML = commCss() + `<div class="inv cm" data-norename>
-<p class="eb" style="margin:0">Commission · summary · draft</p><h1 style="margin-top:4px">Commission · ${per.label || cLab}</h1>
+<p class="eb" style="margin:0">Commission · summary</p><h1 style="margin-top:4px">Commission · ${per.label || cLab}</h1>
 <p class="lead">Period from the header. Growth is compared with the same period last year (${lyLab}); the previous period (${pLab}) is shown in small text.</p>${commProvLine()}
 <div class="sec" style="margin-top:18px"><h2 class="st">Health</h2><div class="g4">
  ${hot('Revenue · ' + cLab, vM(rev), chip(rev, revLY), chip(rev, revP), '')}
@@ -1524,7 +1538,7 @@ function renderCommClients() {
     <td class="${x.b - x.a >= 0 ? 'pos' : 'neg'}">${x.a || x.b ? (x.b - x.a >= 0 ? '+' : '−') + vM(Math.abs(x.b - x.a)) : '—'}</td><td class="${x.b - x.a >= 0 ? 'pos' : 'neg'}">${x.a > 0 ? fmt.pctS(x.b / x.a - 1, 0) : x.b > 0 ? 'new' : '—'}</td><td>${tot12 ? (x.t / tot12 * 100).toFixed(1) + '%' : '—'}</td>
     <td>${x.lp >= 0 ? lab(x.lp) : '—'}</td><td>${x.lp >= 0 ? Lk - x.lp : '—'}</td></tr>`).join('');
   const hidden = ms.length - rows.length;
-  root.innerHTML = commCss() + `<div class="inv cm" data-norename><p class="eb" style="margin:0">Commission · clients · draft</p><h1 style="margin-top:4px">Commission clients · 12 months to ${lab(Lk)}</h1>
+  root.innerHTML = commCss() + `<div class="inv cm" data-norename><p class="eb" style="margin:0">Commission · clients</p><h1 style="margin-top:4px">Commission clients · 12 months to ${lab(Lk)}</h1>
 <p class="lead">One row per client, sorted by revenue over the last 12 months. ${all ? 'Showing all ' + ms.length + ' clients.' : 'Showing clients that paid at least $' + THR + ' in the last 12 months (' + rows.length + '); ' + hidden + ' hidden.'} <a href="#" id="cm-all">${all ? 'Show paying clients only' : 'Show all'}</a></p>${commProvLine()}
 <div class="cd" style="margin-top:14px;padding:0;overflow-x:auto"><table class="ctab" style="width:100%;border-collapse:collapse"><thead><tr><th>Client</th><th style="text-align:left">Segment</th><th style="text-align:left">Status</th><th>ROAS</th><th>GMV</th>${ks.map(k => `<th>${lab(k)}</th>`).join('')}<th>12 months</th><th colspan="2">${lab(Lk - 2)}–${lab(Lk)} vs last year</th><th>Share</th><th>Last paid</th><th>Months quiet</th></tr></thead><tbody>${body}</tbody>
 <tfoot><tr><td><b>Total (shown)</b></td><td></td><td></td><td></td><td></td>${ks.map(k => `<td><b>${vM(sumA(rows.map(x => x.m.monthly[k] || 0)))}</b></td>`).join('')}<td><b>${vM(sumA(rows.map(x => x.t)))}</b></td><td colspan="5"></td></tr></tfoot></table></div>
@@ -1593,7 +1607,7 @@ function renderCreators() {
   const ce = k1, cs = Math.max(0, ce - 23), ks = win(cs, ce), cacLab = c.cacKs.length === n ? cLab : rng(c.cacKs[0], c.cacKs[c.cacKs.length - 1]);
   const adsNote = !c.adsOk ? 'counting changed May-25' : (ly && !ly.adsOk ? 'no year-on-year: counting changed May-25' : '');
   root.innerHTML = commCss() + `<style>.cr .hot{background:var(--violet);border-color:var(--violet)}.cr .take{font:600 19px/1.4 'Inter Tight',Inter,sans-serif;margin:14px 0 4px;max-width:1040px}.cr .g3c{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}@media(max-width:900px){.cr .g3c{grid-template-columns:1fr}}</style><div class="inv cm cr" data-norename>
-<p class="eb" style="margin:0">Creators · draft</p><h1 style="margin-top:4px">Creators · ${per.label || cLab}</h1>
+<p class="eb" style="margin:0">Creators</p><h1 style="margin-top:4px">Creators · ${per.label || cLab}</h1>
 <p class="take">${take}</p>
 <p class="lead" style="margin-top:4px">Compared with the same period last year (${lyLab}); the previous period (${pLab}) in small text.</p>
 <div class="sec" style="margin-top:18px"><h2 class="st">Scorecard</h2><div class="g3c">
@@ -1756,7 +1770,7 @@ function renderOverview() {
   const hmSentence = behind ? `Behind the ${TY} plan pace on ${behind} of 3 measures. Biggest gap: ${gapN[gapK]}, ${pc[gapK].txt}.` : `On or ahead of the ${TY} plan pace on starts, scaled brands and ARR.`;
   const sub = s => `<span class="sm" style="font-size:14px;font-weight:400">${s}</span>`;
   root.innerHTML = commCss() + css + `<div class="inv cm ov" data-norename>
-<p class="eb" style="margin:0">Management summary · draft</p><h1 style="margin-top:4px">MoonTech · ${per.label || cLab}</h1>
+<p class="eb" style="margin:0">Management summary</p><h1 style="margin-top:4px">MoonTech · ${per.label || cLab}</h1>
 <div class="cd" style="padding:0;display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px">
  ${strip('Company revenue · ' + cLab, vM(revC), chg(revC, revL) + ' vs ' + lyLab, ragCmp(revC, revL), 'kpis')}
  ${strip('Total ARR · ' + lab(k1) + ' · seasonally adjusted', vM(arrT), chg(arrT, arrTL) + ' vs ' + lab(k1 - 12), ragCmp(arrT, arrTL), 'kpis')}
