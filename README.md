@@ -55,7 +55,10 @@ Locked inputs that never change month to month:
    `confirmed_months`.
 5. `python3 pipeline/build.py` (needs `openpyxl`, `pyyaml`; ~2 minutes). It prints the check-figure result and the
    2024–25 lock, and writes `data.json`. Checks that depend on the update month are re-baselined with a dated note.
-6. `python3 pipeline/bundle.py` → `preview.html`.
+6. `python3 pipeline/snapshot.py` (needs `playwright` with chromium, and internet access to Google Sheets). It opens the
+   page with the live sheets, writes the headline figures to `data.json` → `headline` (what Mizan quotes; the Investor
+   page reads its CAC inputs from it until the next build) and runs `bundle.py` → `preview.html`. Stops without writing
+   if the CAC sheet does not load (retry, or `--cac-json` with a saved copy). The Control page warns if this step is missed.
 7. Cross-check before accepting: Revenue by Merchant values for every earlier month must equal the previous pack
    (any change is flagged); the Control page checklist must have no red item.
 8. Commit `data.json`, `index.html`, `preview.html`, `pipeline/`. GitHub Pages serves `index.html` from the repo root.

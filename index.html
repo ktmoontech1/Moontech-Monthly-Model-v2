@@ -708,6 +708,10 @@ function mtCacStatus() {
   return { state: missing.length ? 'gaps' : 'ok', ms, missing, diffs, ours: mtCacCount(ms), sheet: mtSheetCount(ms) };
 }
 function mtGaps() { const c = mtCacStatus(), g = [];
+  { const h = RAW && RAW.headline; if (!h || h.as_of !== M.latest_month) g.push({ level: 'warn', title: 'Headline snapshot missing', detail: 'Run pipeline/snapshot.py after build.py: data.json has no headline figures for ' + fmt.month(M.latest_month) + ' (Mizan reads them; the Investor page uses the live CAC sheet until then).' });
+    else if (h.sources && h.sources.cac_sheet !== 'loaded') g.push({ level: 'bad', title: 'Headline snapshot taken without the CAC sheet', detail: 'CAC, LTV/CAC and payback in data.json "headline" are empty. Re-run pipeline/snapshot.py when the sheet loads.' });
+    else { const sp = (h.inputs.cac_sheet || {}).spend || {}, lv = MT_CAC_SHEET && MT_CAC_SHEET.ok ? MT_CAC_SHEET.spend : null; const ch = lv ? Object.keys(lv).filter(m => m <= M.latest_month && Math.round(lv[m] || 0) !== Math.round(sp[m] || 0)) : [];
+      if (ch.length) g.push({ level: 'warn', title: 'CAC sheet changed since the snapshot', detail: ch.map(fmt.month).join(', ') + ': the Investor page and data.json keep the snapshot figures (taken ' + h.snapshot_at.slice(0, 10) + ') until the next build.' }); } }
   if (c) { if (c.state === 'loading') g.push({ level: 'warn', title: 'CAC sheet', detail: 'Loading the live CAC sheet (source of truth for acquisition spend).' });
     else if (c.state === 'down') g.push({ level: 'bad', title: 'CAC sheet unreachable', detail: 'CAC, LTV/CAC and payback show — until the sheet loads (' + (c.err || 'error') + ').' });
     else { if (c.missing.length) g.push({ level: 'bad', title: 'Acquisition spend missing in the CAC sheet', detail: c.missing.map(fmt.month).join(', ') + ': CAC needs every month from launch (' + fmt.month(c.ms[0]) + ') to the update month. CAC, LTV/CAC and payback show —.' });
@@ -979,7 +983,45 @@ function hmModel(I) {
   return { THR, DIRECT, lvl, entryLvl, isDirect, isScaled, live, paid3, paidTo, w3, upgradeN, p1Scaled, at, planCfg, plan, target, churnAt };
 }
 
-function renderInvestor() {
+// ---- Headline snapshot for data.json (1-Dec-26, Kareem; Mizan guide fix): pipeline/snapshot.py opens the page with the live sheets
+// loaded, calls mtHeadline() and writes the result to data.json "headline". The Investor page then reads its CAC sheet inputs from
+// that frozen copy, so investors and Mizan see the same figures until the next monthly build. One calculation: the page's own.
+function mtHeadline() {
+  const Lk = L(), I = computeInvestor(), H = hmModel(I), at = H.at, r = (x, d = 4) => (x == null || isNaN(x) || !isFinite(x)) ? null : +(+x).toFixed(d);
+  const qe = I.qEnd, qLab = I.qLab, mo = k => S.months[k];
+  const prov = M.control.ounass.provisional_months.filter(m => !state.confirmed.has(m)).sort(), addKey = prov.length ? prov.join('+') : 'none';
+  const SA = (RAW.scenarios[addKey] && RAW.scenarios[addKey].series) || RAW.base.series, sum = a => a.reduce((x, y) => x + (y || 0), 0);
+  const yr0 = mtMonthK(mo(Lk).slice(0, 4) + '-01'); let tY = 0; for (let k = yr0; k <= Lk; k++) tY += SA.rev_total[k] || 0;
+  const hm = a => a ? { arrr_usd: r(a.arr, 0), ytd_revenue_usd: r(a.ytd, 0), new_brands_paid_since_launch: a.paid, active_brands: a.active, paying_brands_3m: a.payN,
+    scaled_brands: a.scaled, arpa_usd: r(a.arpa, 0), arrr_per_scaled_brand_usd: r(a.aps, 0), cac_since_launch_usd: r(a.cac, 0), cac_quarter_usd: r(a.cacQ, 0),
+    ltv_usd: r(a.ltv, 0), ltv_cac: r(a.ltvcac, 2), payback_months: r(a.payback, 1), upgrade_rate: r(a.up), upgrades: a.upN ? a.upN.up : null, upgrade_base: a.upN ? a.upN.act : null,
+    nrr: r(a.nrr && a.nrr.nrr), grr: r(a.nrr && a.nrr.grr), nrr_base_brands: a.nrr ? a.nrr.cohort : null, retention_l2: r(a.l2ret), l2_brands: a.l2, l2_churned: a.l2ch,
+    spend_per_scaled_brand_x: r(a.spm, 2), conversion_low: r(a.convLo), conversion_high: r(a.convHi) } : null;
+  const ch = c => ({ churn_all: r(c.rate), churned: c.ch, paid: c.paid, l1_churn: r(c.l1rate), l1_left: c.pLeft, pilots_3m: c.pilots, churn_after_scaling_annual: r(c.postAnn),
+    after_scaling_churned: c.post, scaled_base: c.scaledN, pilot_outcomes: { scaled: c.pScaled, left: c.pLeft, l1_no_payment_since: c.pNoPay, l1_paying: c.pPaying, younger_pilots: c.young },
+    conversion: r(c.conv), time_to_scale_median_months: r(c.ttsMed, 1), time_to_scale_max_months: c.ttsMax, pilot_window_months: c.age });
+  const months = [], ser = {}; const put = (key, v) => (ser[key] = ser[key] || []).push(v);
+  for (let k = Math.max(I.launchK, 0); k <= Lk; k++) { const a = at(k), c = H.churnAt(k); months.push(mo(k));
+    put('arrr_usd', r(a.arr, 0)); put('active_brands', a.active); put('paying_brands_3m', a.payN); put('scaled_brands', a.scaled); put('arpa_usd', r(a.arpa, 0));
+    put('churn_all', r(c.rate)); put('churned', c.ch); put('paid', c.paid); put('l1_churn', r(c.l1rate)); put('pilots_3m', c.pilots); put('churn_after_scaling_annual', r(c.postAnn));
+    put('pilots_scaled', c.pScaled); put('pilots_left', c.pLeft); put('pilots_l1_no_payment_since', c.pNoPay); put('pilots_l1_paying', c.pPaying); put('conversion', r(c.conv));
+    put('time_to_scale_median_months', r(c.ttsMed, 1)); put('cac_since_launch_usd', r(a.cac, 0)); put('ltv_cac', r(a.ltvcac, 2)); put('payback_months', r(a.payback, 1)); }
+  const cs = MT_CAC_SHEET || {};
+  return {
+    as_of: mo(Lk), quarter: qLab(I.qCur), quarter_end: mo(qe), model_built: M.built, snapshot_at: new Date().toISOString(),
+    basis: 'Calculated by index.html (computeInvestor, hmModel) with the live sheets loaded; Ounass buffer added back for provisional months (' + (prov.join(', ') || 'none') + '); cash from control.json.',
+    sources: { cac_sheet: cs.ok ? 'loaded' : ('not loaded' + (cs.err ? ': ' + cs.err : '')) },
+    investor: { latest_month: hm(at(Lk)), three_months_earlier: hm(at(Lk - 3)), latest_quarter: hm(at(qe)), previous_quarter: hm(at(qe - 3)),
+      churn: ch(H.churnAt(Lk)), churn_three_months_earlier: ch(H.churnAt(Lk - 3)),
+      company: { total_arrr_usd: r(SA.arr_blended[Lk], 0), total_arrr_year_earlier_usd: r(SA.arr_blended[Lk - 12], 0), commission_arrr_usd: r(SA.arr_legacy[Lk], 0), ytd_revenue_usd: r(tY, 0),
+        gross_margin_plan: I.NM_MARGIN, cash_usd: r(I.proForma, 0), monthly_burn_usd: r(I.burn, 0), runway_months: r(I.runway, 1), cash_as_of: (state.cash || {}).as_of || null } },
+    hm_monthly: Object.assign({ months }, ser),
+    inputs: { cac_sheet: cs.ok ? { ok: true, spend: cs.spend, count: cs.count, creatorSpend: cs.creatorSpend, creatorCount: cs.creatorCount, frozen: true } : null } };
+}
+// Investor page: frozen CAC sheet inputs from the headline snapshot (agreed 1-Dec-26), live sheet only when there is no snapshot for this build
+function mtFrozenCac() { const h = RAW && RAW.headline; return (h && h.as_of === M.latest_month && h.inputs && h.inputs.cac_sheet) ? h.inputs.cac_sheet : null; }
+function renderInvestor() { const fz = mtFrozenCac(); if (!fz) return renderInvestorLive(); const keep = MT_CAC_SHEET; MT_CAC_SHEET = fz; try { return renderInvestorLive(); } finally { MT_CAC_SHEET = keep; } }
+function renderInvestorLive() {
   const root = document.getElementById('page-investor'); const Lm = M.latest_month, Lk = L();
   const I = computeInvestor(); const { ttm, ytd, latest, sl, ttmPrev, ytdPrev, money, pct0, pct1, ACTIVE, NM_MARGIN, BLENDED_CHURN, sum, win, cur3, prev3, ytdK, ytdPrevK, g, pts, nm, nmRev, sinceK, churnK, paidBy, churnedBy, activeAt, nmArrCur, nmArrPrev, nmActive, nmActivePrev, nmSigned, nmSignedCur, nmSignedPrev, monthsYtd, nmChurned, nmPaid, nmLogoChurn, nmLogoChurnPrev, nmRet, nmNrr, nmNrrPrev, upgrade, nmUp, nmUpPrev, spendK, cacSL, cacCur, cacPrev, nmArpa, nmArpaPrev, nmLtv, nmLtvPrev, nmLtvCac, nmPayback, nmPaybackPrev, blArr, blArrPrev, blActive, blActivePrev, blArpa, blArpaPrev, margin, marginPrev, blLtv, blLtvPrev, blLtvCac, legNewPrev, repeat, repNow, repPrev, nrr, nrrPrev, top1, top1Prev, cash, cashNum, cashBal, cashFund, burn, proForma, runway } = I;
   // ---- Summary table: the Investor Metrics file's Summary sheet (agreed 16 Nov 2026)
