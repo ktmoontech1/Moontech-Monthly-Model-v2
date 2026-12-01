@@ -685,6 +685,8 @@ let MT_CAC_SHEET = null;    // live CAC sheet: { ok, spend: {'YYYY-MM': usd}, co
 const mtRS = () => ((M && M.config && M.config.roas_status) || {});
 const mtInv = () => ((M && M.config && M.config.investor) || {});
 const mtPlanCfg = () => ((M && M.config && M.config.plan) || null);
+// colour and warning rules: pipeline/config.yaml 'colours' (moved from this file 1-Dec-26, Kareem); defaults = the values agreed 26/30 Nov
+const mtCol = () => Object.assign({ small_base_brands: 10, amber_band: 0.10, nrr_green_min: 1.10, nrr_amber_min: 1.00, nrr_drop_pts: 0.10, runway_green_months: 12, runway_amber_months: 6, gmv_gap_pts: 0.10, gmv_fall: 0.05 }, (M && M.config && M.config.colours) || {});
 const mtPlan = () => mtPlanCfg() || { source: 'plan not configured (config.yaml plan)', q_new_brands: null, margin: 0.5, payback_months: 6, years: {} };
 const mtIsHM = b => !b.hm_excluded && !(mtRS().exclude_from_new_model || []).includes(b.name);
 const mtHM = () => (D && D.roas_brands ? D.roas_brands.filter(b => !b.other_pricing && mtIsHM(b)) : []);
@@ -963,7 +965,7 @@ function hmModel(I) {
     const m = Math.min(12, k1 - kD), a1 = at(k1), sAct = nm.filter(br => !isDirect(br) && sinceK(br) > kD && sinceK(br) <= k1).length;
     return { mode: 'track', TY, p, a0, kS, m, starts: { a: sAct, t: p.starts / 12 * m }, scaled: { a: a1.scaled, t: a0.scaled + (p.scaled - a0.scaled) * m / 12 }, arr: { a: a1.arr, t: a0.arr + (p.arr - a0.arr) * m / 12 }, cacT: p.cac }; };
   // churn split (agreed 30 Nov 2026): headline = cumulative share of brands that have paid; breakouts = L1 (pilots judged 3+ months after their Phase 1 start) and after scaling (L2+, incl. direct entry); CSM ladder decides churn; Jetour (cost-per-lead) counted as an L1 pilot
-  const PILOT_AGE = 3;
+  const PILOT_AGE = mtRS().pilot_window_months || 3;   // config.yaml roas_status.pilot_window_months
   const churnAt = k => { const br = nm.filter(b => sinceK(b) >= 0 && sinceK(b) <= k), out = { paid: br.length, ch: 0, l1: 0, post: 0, scaledN: 0, pilots: 0, pScaled: 0, pLeft: 0, pNoPay: 0, pPaying: 0, young: 0, youngScaled: 0, tts: [], noPayNames: [], slow: [] };
     br.forEach(b => { const ck = churnK(b), gone = ck >= 0 && ck <= k, sc = isScaled(b, gone ? ck : k);
       if (gone) { out.ch++; sc ? out.post++ : out.l1++; } if (sc) out.scaledN++;
@@ -1316,7 +1318,7 @@ function renderHeyMoon() {
   const c = M_(k1), p = M_(pk1), w = W_(k0, k1), wp = W_(pk0, pk1);
   // ---- formatting helpers
   const dN = (a, b) => (a == null || b == null) ? '' : `<div class="val2" style="color:${a - b > 0 ? '#1F8A52' : a - b < 0 ? '#C0392B' : 'var(--ink-3)'}">${a - b > 0 ? '▲ +' : a - b < 0 ? '▼ −' : '■ '}${Math.abs(a - b)} <span class="sm" style="font-weight:400">vs ${pLab}</span></div>`;
-  const dGs = (n, ...a) => n >= 10 ? dG(...a) : dG(...a).replace(/color:#(1F8A52|C0392B)/, 'color:var(--ink-3)').replace(/(<\/div>)$/, ' <span style="font-weight:400">· small base, no colour</span>$1');   // small-base rule (30 Nov)
+  const dGs = (n, ...a) => n >= mtCol().small_base_brands ? dG(...a) : dG(...a).replace(/color:#(1F8A52|C0392B)/, 'color:var(--ink-3)').replace(/(<\/div>)$/, ' <span style="font-weight:400">· small base, no colour</span>$1');   // small-base rule (30 Nov)
   const dG = (a, b, lower, kind, vsL) => { if (a == null || b == null || (kind !== 'pts' && !b)) return ''; const d = kind === 'pts' ? a - b : a / b - 1, good = lower ? d <= 0 : d >= 0;
     const t = kind === 'pts' ? (d >= 0 ? '+' : '−') + Math.abs(d * 100).toFixed(0) + ' pts' : (d >= 0 ? '+' : '−') + Math.abs(d * 100).toFixed(0) + '%';
     return `<div class="val2" style="color:${good ? '#1F8A52' : '#C0392B'}">${d >= 0 ? '▲' : '▼'} ${t} <span class="sm" style="font-weight:400">vs ${vsL || pLab}</span></div>`; };
@@ -1706,10 +1708,10 @@ function renderOverview() {
   const cLab = rng(k0, k1), lyLab = ly0 >= 0 ? rng(ly0, ly1) : '—';
   const I = computeInvestor(), H = hmModel(I), CM = commModel(), CR = (D.series || {}).creators || S.creators;
   // ---- red / amber / green (agreed 26 Nov): vs plan where a target exists (HeyMoon.ai 2027 plan pace), otherwise vs last year (HeyMoon.ai: vs previous quarter); hard lines for runway and NRR; grey when the base is under 10 brands
-  const SMALL = 10;
-  const ragCmp = (a, b, lower) => { if (a == null || b == null || !b) return null; const d = lower ? (b - a) / Math.abs(b) : (a - b) / Math.abs(b); return d >= 0 ? 'g' : d >= -0.1 ? 'a' : 'r'; };
+  const RL = mtCol(), SMALL = RL.small_base_brands;
+  const ragCmp = (a, b, lower) => { if (a == null || b == null || !b) return null; const d = lower ? (b - a) / Math.abs(b) : (a - b) / Math.abs(b); return d >= 0 ? 'g' : d >= -RL.amber_band ? 'a' : 'r'; };
   // NRR: green 110%+ and not down more than 10 pts on the comparison (30 Nov)
-  const ragNrr = (x, prev) => x == null ? null : x >= 1.1 ? ((prev != null && x - prev < -0.10) ? 'a' : 'g') : x >= 1 ? 'a' : 'r', ragRunway = x => x == null ? null : x >= 12 ? 'g' : x >= 6 ? 'a' : 'r';
+  const ragNrr = (x, prev) => x == null ? null : x >= RL.nrr_green_min ? ((prev != null && x - prev < -RL.nrr_drop_pts) ? 'a' : 'g') : x >= RL.nrr_amber_min ? 'a' : 'r', ragRunway = x => x == null ? null : x >= RL.runway_green_months ? 'g' : x >= RL.runway_amber_months ? 'a' : 'r';
   const RC = { g: '#1F8A52', a: '#D99A1E', r: '#C0392B' };
   const dot = r => r ? `<span title="${{ g: 'on track', a: 'watch', r: 'off track' }[r]}" style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${RC[r]}"></span>` : '<span title="no colour: small base or no comparison" style="display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink-3)"></span>';
   const chg = (a, b, kind) => (a == null || b == null) ? '—' : kind === 'pts' ? ((a - b) >= 0 ? '+' : '−') + Math.abs((a - b) * 100).toFixed(0) + ' pts' : kind === 'n' ? ((a - b) >= 0 ? '+' : '−') + fmt.int(Math.abs(a - b)) : !b ? '—' : ((a / b - 1) >= 0 ? '+' : '−') + Math.abs((a / b - 1) * 100).toFixed(0) + '%';
@@ -1768,10 +1770,10 @@ function renderOverview() {
     const hq = hWatch.find(x => H.isScaled(x.br, k1)); if (hq) bits.push(`${esc(hq.br.name)} (scaled) no payment for ${k1 - hq.l} months`);
     if (bits.length) att.push({ area: 'HeyMoon.ai', o: 0, rg: worst(rs), t: (worst(rs) ? `behind the ${TY} plan pace: ` : '') + bits.join('; '), pg: 'heymoon' }); }
   { const bits = [], rs = [ragCmp(cRev, cRevL), cNrrRg, ragCmp(xo, xoL)];
-    if (rs[0] === 'r') bits.push(`revenue ${chg(cRev, cRevL)} vs ${lyLab}`); if (rs[1] === 'r') bits.push(`NRR ${vP(cNrr && cNrr.nrr)}` + (cNrr && cNrrP && cNrr.nrr - cNrrP.nrr < -0.10 ? `, down ${Math.round((cNrrP.nrr - cNrr.nrr) * 100)} pts from ${vP(cNrrP.nrr)} three months earlier` : '')); if (rs[2] === 'r') bits.push(`excl. Ounass ${chg(xo, xoL)}`);
+    if (rs[0] === 'r') bits.push(`revenue ${chg(cRev, cRevL)} vs ${lyLab}`); if (rs[1] === 'r') bits.push(`NRR ${vP(cNrr && cNrr.nrr)}` + (cNrr && cNrrP && cNrr.nrr - cNrrP.nrr < -RL.nrr_drop_pts ? `, down ${Math.round((cNrrP.nrr - cNrr.nrr) * 100)} pts from ${vP(cNrrP.nrr)} three months earlier` : '')); if (rs[2] === 'r') bits.push(`excl. Ounass ${chg(xo, xoL)}`);
     const gC = CM.gmvR(k0, k1), gL = CM.gmvR(ly0, ly1), gGr = gC != null && gL ? gC / gL - 1 : null, rGr = cRev != null && cRevL ? cRev / cRevL - 1 : null, extra = [];
-    if (gGr != null && rGr != null && (rGr - gGr > 0.10 || (gGr < -0.05 && rGr >= 0))) extra.push(`GMV ${chg(gC, gL)} vs ${lyLab} while revenue ${chg(cRev, cRevL)}`);
-    if (rs[1] !== 'r' && cNrr && cNrrP && cNrr.nrr - cNrrP.nrr < -0.10) extra.push(`NRR ${vP(cNrr.nrr)}, down ${Math.round((cNrrP.nrr - cNrr.nrr) * 100)} pts from ${vP(cNrrP.nrr)} three months earlier`);
+    if (gGr != null && rGr != null && (rGr - gGr > RL.gmv_gap_pts || (gGr < -RL.gmv_fall && rGr >= 0))) extra.push(`GMV ${chg(gC, gL)} vs ${lyLab} while revenue ${chg(cRev, cRevL)}`);
+    if (rs[1] !== 'r' && cNrr && cNrrP && cNrr.nrr - cNrrP.nrr < -RL.nrr_drop_pts) extra.push(`NRR ${vP(cNrr.nrr)}, down ${Math.round((cNrrP.nrr - cNrr.nrr) * 100)} pts from ${vP(cNrrP.nrr)} three months earlier`);
     bits.push(...extra);
     const cb = cWatch[0]; if (cb) bits.push(`${esc(cb.m.name)} ${cb.drop ? 'last 3 months ' + vPct(cb.b / cb.a - 1) + ' vs a year earlier' : 'no payment for ' + cb.q + ' months'}`);
     if (bits.length) att.push({ area: 'Commission', o: 1, rg: rs.includes('r') ? 'r' : (extra.length ? 'a' : null), t: bits.join('; '), pg: 'commission' }); }

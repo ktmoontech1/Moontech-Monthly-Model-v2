@@ -1,6 +1,6 @@
 # MoonTech Monthly Model — dashboard (V2)
 
-> **V2 (Kareem, 17-Nov-26):** built on Haseeb's handover of 17-Nov-26. The V2 definitions (HeyMoon.ai naming, ARPA on average active, CAC count, Touche Prive, 6-month payment flag, Investor page, plan, cash) are in `pipeline/config.yaml`, `pipeline/build.py` and `pipeline/control.json`, and listed in `CHANGES_V2.md`. The data pack (`data/pack/`) is not in this repo: keep it with the finance copy.
+> **V2 (Kareem, 17-Nov-26):** built on Haseeb's handover of 17-Nov-26. **Definitions: see `CHANGES_V2.md`** (locked decisions table = today's rules; change log = what changed and when). Rule numbers live in `pipeline/config.yaml`; update month, Ounass months and cash in `pipeline/control.json`. The data pack (`data/pack/`) is not in this repo: keep it with the finance copy.
 
 Monthly exports go in, `data.json` is rebuilt by the pipeline, and `index.html` shows it. The HTML never computes a
 revenue number from a raw export: everything it shows comes from `data.json` (built once a month) plus four live
@@ -60,7 +60,9 @@ Locked inputs that never change month to month:
    (any change is flagged); the Control page checklist must have no red item.
 8. Commit `data.json`, `index.html`, `preview.html`, `pipeline/`. GitHub Pages serves `index.html` from the repo root.
 
-## Definitions (one per metric — the page and the pipeline agree)
+## Definitions (base rules)
+
+**The Locked decisions table in `CHANGES_V2.md` is the authority and wins over anything below.** It holds the V2 rules (ARRR, ARPA, HeyMoon.ai churn and its split, pilot outcomes, time to scale, CAC, Investor page, plan, cash, commission GMV / ROAS). Below are the base rules it builds on. Thresholds live in `pipeline/config.yaml`.
 
 - Revenue = P&L Sales. Commission revenue per client from the Revenue by Merchant workbook (its own Adjustment row is
   ignored); ROAS revenue from the ladder; **Adjustment = P&L Sales − tracked commission − ladder ROAS**.
@@ -70,8 +72,7 @@ Locked inputs that never change month to month:
 - ROAS brand: New in its ladder Since month; Churned only at the ladder Churn month (no payment-gap rule). New Model =
   ROAS incl. Jetour. Size: margin on paid ÷ CAC — <1× Small, 1–2× Medium, >2× Large. Segments from
   `roas_segments.csv` (unmapped = SME · U.D).
-- ARPA: commission side = TTM revenue ÷ active clients at period end; ROAS / New Model = ARR (last 3 months × 4) ÷
-  active brands at period end.
+- ARPA, churn split, pilot outcomes: see `CHANGES_V2.md` (Locked decisions).
 - ARR = last 3 months, seasonality-adjusted, × 4 (engine §10). Investor set (`computeInvestor()` in `index.html`)
   follows Kareem's Investor Metrics file; New Model growth = last 3 months vs prior 3.
 - Creator: Active = avg ≥ 5 net orders/month over the last 12 months (or since first order) and an order in the last

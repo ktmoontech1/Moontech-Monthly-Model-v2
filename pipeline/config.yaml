@@ -21,6 +21,7 @@ roas_status:                             # [§7] ladder brands
   launch_month: 2025-11                  # first ROAS signing; "since launch" periods start here [§10.5]
   exclude_from_new_model: ["Touche Prive"]   # V2 2026-11-17 (Kareem): Nov-25 pre-launch test — out of HeyMoon.ai brand counts, churn and unit economics from 2026; 2024-25 values stay frozen
   direct_l2: ["Izil"]                    # V2 2026-11-16: entered at L5 with a single campaign; counts as an L2+ customer (customer retention L2+)
+  pilot_window_months: 3                 # V2 2026-11-30 (Kareem): pilot outcomes, L1 churn and conversion use pilots at least this many months old; the Control page flags a brand taking longer to scale
 
 cac:                                     # V2 2026-11-17 (Kareem): source = live CAC sheet spend; brand count from the ladder
   brand_count: ladder_first_paid             # V2 2026-11-18 (Kareem): brands that have paid (first payment month), INCLUDING brands migrated from commission (migrations count as new clients); excluded brands (Touche Prive) out; refunded brands and Jetour count
@@ -116,3 +117,14 @@ development_treatment_by_month:          # [§9] Expensed | Capitalised
 gmv:                                     # V2 30-Nov-26: Commission GMV = GMV file minus HeyMoon.ai brands (names below spelt differently in the GMV file)
   heymoon_aliases: ["Anfasic", "Purenbio- fons and splender"]
   name_map: {"Charlotte Tilburry": "Charlotte Tilbury", "Bath and Body Works": "Bath & Body Works", "Noon - GZ": "Noon", "Sun & Sands Sports": "Sun & Sports", "Nayomi Dream": "Nayomi"}
+
+colours:                                 # V2 2026-12-01 (Kareem): red / amber / green and warning rules, moved from index.html (values agreed 26 and 30 Nov 2026)
+  small_base_brands: 10                  # fewer brands than this: no colour, marked "small base"
+  amber_band: 0.10                       # vs plan pace or comparison: green = as good or better, amber = up to 10% worse, red = more than 10% worse
+  nrr_green_min: 1.10                    # NRR green at 110%+ ...
+  nrr_drop_pts: 0.10                     # ... unless down more than 10 pts on the comparison (then amber); also triggers the "NRR down" attention line
+  nrr_amber_min: 1.00                    # NRR amber 100-110%, red under 100%
+  runway_green_months: 12                # cash runway green 12+ months
+  runway_amber_months: 6                 # amber 6-12 months, red under 6
+  gmv_gap_pts: 0.10                      # Commission attention line: revenue growth beats GMV growth by more than 10 pts ...
+  gmv_fall: 0.05                         # ... or GMV down more than 5% while revenue is flat or up
