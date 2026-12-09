@@ -30,6 +30,7 @@ cac:                                     # V2 2026-11-17 (Kareem): source = live
   exclude_until: "2026-09"
 
 investor:                                # V2 page settings (agreed with Kareem 16-17 Nov 2026); index.html reads these
+  raise_text: '<b>Raising $2M at a $20M post-money valuation</b> to scale HeyMoon.ai.'   # V2 2026-12-09 (Kareem): Investor page funding line (page, download, PDF); blank '' hides it
   arpa_method: paying_customers_3m       # V2 2026-11-18 (Kareem): ARPA = ARR ÷ customers that paid >= arpa.min_paid_3m_usd in the same 3 months; every group, both businesses
   path:                                  # V2 2026-11-25 (Kareem): HeyMoon.ai funnel plan (option B, 18 Nov); read by the Investor tab (path to $100M) and the HeyMoon.ai page (2027 targets)
     years: [2027, 2028, 2029, 2030]
