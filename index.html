@@ -773,7 +773,61 @@ function mtHmModeBar() {
   if (!document.getElementById('lvb-css')) { const st = document.createElement('style'); st.id = 'lvb-css'; st.textContent = '.lvbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}.lvb{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:10px;background:var(--paper-2);color:var(--ink-2)}.lvb.on{background:rgba(31,138,82,.12);color:#1F8A52}.lvb.prov{background:rgba(176,114,24,.12);color:#B07218}.lvb.warn{background:rgba(192,57,43,.1);color:#C0392B}'; document.head.appendChild(st); }
   return `<div class="lvbar"><div class="seg hm-mode">${btn('live', 'Live')}${btn('month-end', 'Month-end')}</div>${badge}</div>`;
 }
-function mtHmModeBind(root) { root.querySelectorAll('.hm-mode button').forEach(b => b.addEventListener('click', () => { LS('mm.hmMode', b.dataset.hm); try { renderHeyMoon(); } catch (e) { console.error(e); } try { if (window.mtLadderRerender) window.mtLadderRerender(); } catch (e) { console.error(e); } })); }
+function mtHmModeBind(root) { root.querySelectorAll('.hm-mode button').forEach(b => b.addEventListener('click', () => { LS('mm.hmMode', b.dataset.hm); [renderHeyMoon, renderOverview, renderKpis, renderControl].forEach(f => { try { f(); } catch (e) { console.error(e); } }); try { if (window.mtLadderRerender) window.mtLadderRerender(); } catch (e) { console.error(e); } })); }
+// ---- push 2 (9-Dec-26, Kareem, option A): HeyMoon.ai live band on the Overview and KPIs, live vs month-end check on Control.
+// The band sits apart from the period figures: live HeyMoon.ai is never added to month-end Commission or company totals.
+function mtHmLiveSummary() {
+  if (!mtLiveOn()) return null;
+  const me = (() => { const I = computeInvestor(), H = hmModel(I); return { arr: H.at(L()).arr }; })();
+  return mtWithLive(() => { const I = computeInvestor(), H = hmModel(I), kF = mtFlowK(), kS = L(), a = H.at(kF), sNow = H.at(kS), c = H.churnAt(kS);
+    const starts = k => I.nm.filter(br => !H.isDirect(br) && I.sinceK(br) === k).length, st3 = [kF - 2, kF - 1, kF].reduce((x, k) => x + starts(k), 0) / 3;
+    const TG = H.target(kF), need = TG.p && TG.p.starts ? TG.p.starts / 12 : null;
+    return { kF, flowM: S.months[kF], arr: a.arr, arr3: H.at(kF - 3).arr, rev: I.nmRev([kF]), startsF: starts(kF), active: sNow.active, scaled: sNow.scaled, churn: c.rate, ch: c.ch, paid: c.paid, l1: c.l1rate, st3, need, meArr: me.arr, meM: M.latest_month }; }); }
+function mtHmLiveBand(page) {
+  const L0 = MT_HM_LIVE; if (mtHmMode() !== 'live' || !L0) return '';
+  if (!L0.ok) return `<div class="cd" style="margin-top:10px;padding:10px 16px;border-left:3px solid #C0392B"><b>HeyMoon.ai live</b> · live ladder not loaded (${esc(L0.err || 'sheet unreachable')}); figures below are month-end.</div>`;
+  let x; try { x = mtHmLiveSummary(); } catch (e) { console.error(e); return ''; } if (!x) return '';
+  const v = fmt.money, p = r => r == null || isNaN(r) ? '—' : Math.round(r * 100) + '%', g = (a, b) => (a != null && b) ? (a / b - 1 >= 0 ? '+' : '−') + Math.abs(Math.round((a / b - 1) * 100)) + '%' : '';
+  const c = L0.cur, mon = fmt.monthLong(L0.curMonth).split(' ')[0], fm = fmt.month(x.flowM), day = mtTodayLab();
+  const pace = x.need ? `<span>Plan pace: ${x.st3.toFixed(0)} Phase 1 starts a month (last 3 months) vs ${Math.round(x.need)} needed for ${(mtInv().path || {}).years ? mtInv().path.years[0] : 2027}</span>` : '';
+  const mtd = `<span>${mon} to date: ${c.rev ? v(c.rev) + ' from ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid'}${c.newBrands.length ? ', ' + c.newBrands.length + ' new' : ''}${c.churns.length ? ', ' + c.churns.length + ' churned' : ''}</span>`;
+  return `<div class="cd" style="margin-top:10px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;border-left:3px solid #1F8A52">
+<b>HeyMoon.ai live</b><span class="sm">revenue to ${(() => { const [y, m] = x.flowM.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate() + ' ' + fmt.month(x.flowM).slice(0, 3); })()}${L0.provisional ? ' (provisional until ' + mtLiveCfg().provisional_until_day + ' ' + mon.slice(0, 3) + ')' : ''} · brands to ${day} · not added to the company or Commission figures${page === 'kpis' ? '' : ' below'}</span>
+<span>ARRR <b>${v(x.arr)}</b> ${g(x.arr, x.arr3)} vs ${fmt.month(S.months[x.kF - 3] || '')} (month-end ${fmt.month(x.meM)}: ${v(x.meArr)})</span><span>${fm} revenue ${v(x.rev)}</span><span>${x.startsF} Phase 1 starts in ${fm}</span>
+<span>${x.active} active · ${x.scaled} scaled</span><span>Churn ${p(x.churn)} (${x.ch} of ${x.paid}) · L1 ${p(x.l1)}</span>${pace}${mtd}<a href="#" data-goto-hm style="margin-left:auto">Open HeyMoon.ai</a></div>`;
+}
+document.addEventListener('click', e => { const a = e.target && e.target.closest ? e.target.closest('[data-goto-hm]') : null; if (!a) return; e.preventDefault(); const b = document.querySelector('#tabs button[data-page="heymoon"]'); if (b) b.click(); });
+// Control: live ladder vs the month-end data pack at the data-pack month (headline figures, then every brand that differs and the likely reason)
+function mtLiveDiff() {
+  if (!(MT_HM_LIVE && MT_HM_LIVE.ok)) return null;
+  const Lme = M.latest_month, pick = a => ({ arr: a.arr, active: a.active, payN: a.payN, scaled: a.scaled, arpa: a.arpa });
+  const meI = computeInvestor(), meH = hmModel(meI), kme = mtMonthK(Lme), meA = pick(meH.at(kme)), meC = meH.churnAt(kme);
+  const meB = {}; meI.nm.forEach(b => { meB[b.name] = b; });
+  return mtWithLive(() => { const I = computeInvestor(), H = hmModel(I), k = mtMonthK(Lme), lvA = pick(H.at(k)), lvC = H.churnAt(k), lvB = {}; I.nm.forEach(b => { lvB[b.name] = b; });
+    const rows = [], names = [...new Set([...Object.keys(meB), ...Object.keys(lvB)])].sort();
+    names.forEach(n => { const a = meB[n], b = lvB[n];
+      const inA = a && mtMonthK(a.since) <= k, inB = b && b.since <= Lme; if (!inA && !inB) return;
+      if (!inA) { rows.push({ n, why: 'In the live ladder, not in the data pack (first paid ' + fmt.month(b.since) + ')' }); return; }
+      if (!inB) { rows.push({ n, why: 'In the data pack, not in the live ladder by ' + fmt.month(Lme) + (b ? ' (live first paid ' + fmt.month(b.since) + ')' : ' (removed from the ladder)') }); return; }
+      const why = [];
+      if (a.since !== b.since) why.push('first paid ' + fmt.month(a.since) + ' → ' + fmt.month(b.since));
+      const ckA = I.churnK(a), ckB = I.churnK(b), cA = ckA >= 0 && ckA <= k ? S.months[ckA] : null, cB = ckB >= 0 && ckB <= k ? S.months[ckB] : null;
+      if (cA !== cB) why.push('churn ' + (cA ? fmt.month(cA) : 'none') + ' → ' + (cB ? fmt.month(cB) : 'none'));
+      for (let j = 0; j <= k; j++) { const x = Math.round(a.monthly[j] || 0), y = Math.round(b.monthly[j] || 0); if (x !== y) why.push(fmt.month(S.months[j]) + ' ' + fmt.moneyFull(x) + ' → ' + fmt.moneyFull(y) + (y < x ? ' (refund netted or payment removed)' : ' (payment added)')); }
+      const lA = (a.level_monthly || [])[k], lB = (b.level_monthly || [])[k]; if ((lA || 0) !== (lB || 0)) why.push('level ' + (lA ? 'L' + lA : '—') + ' → ' + (lB ? 'L' + lB : '—'));
+      if (why.length) rows.push({ n, why: why.join('; ') }); });
+    return { m: Lme, me: meA, lv: lvA, meC: { rate: meC.rate, ch: meC.ch, paid: meC.paid }, lvC: { rate: lvC.rate, ch: lvC.ch, paid: lvC.paid }, rows }; }); }
+function mtLiveDiffCard() {
+  const L0 = MT_HM_LIVE; if (!L0) return `<div class="card" style="margin-bottom:16px"><p class="eyebrow">HeyMoon.ai · live ladder vs month-end</p><div class="muted small">Loading the live ladder…</div></div>`;
+  if (!L0.ok) return `<div class="card" style="margin-bottom:16px"><p class="eyebrow">HeyMoon.ai · live ladder vs month-end</p><div class="muted small">Live ladder not loaded: ${esc(L0.err || '')}</div></div>`;
+  let d; try { d = mtLiveDiff(); } catch (e) { console.error(e); return ''; } if (!d) return '';
+  const v = fmt.money, p = r => r == null ? '—' : (r * 100).toFixed(0) + '%', row = (l, a, b, f) => `<tr><td style="text-align:left">${l}</td><td>${f(a)}</td><td>${f(b)}</td><td>${a === b || (a != null && b != null && Math.round(a) === Math.round(b)) ? '' : '<b>changed</b>'}</td></tr>`, n = x => x == null ? '—' : String(x);
+  return `<div class="card" style="margin-bottom:16px"><p class="eyebrow">HeyMoon.ai · live ladder vs month-end (${fmt.month(d.m)})</p><h3 class="h3">${d.rows.length ? d.rows.length + ' brand' + (d.rows.length === 1 ? '' : 's') + ' changed in the ladder since the data pack' : 'The live ladder matches the data pack'}</h3>
+<div class="tblwrap"><table class="t dense"><thead><tr><th style="text-align:left">${fmt.month(d.m)}</th><th>Month-end (data pack)</th><th>Live ladder</th><th></th></tr></thead><tbody>
+${row('ARRR', d.me.arr, d.lv.arr, v)}${row('ARPA', d.me.arpa, d.lv.arpa, v)}${row('Paying brands (3 months)', d.me.payN, d.lv.payN, n)}${row('Active brands', d.me.active, d.lv.active, n)}${row('Scaled brands', d.me.scaled, d.lv.scaled, n)}${row('Churn (cumulative)', d.meC.rate, d.lvC.rate, p)}</tbody></table></div>
+${d.rows.length ? `<div class="tblwrap" style="margin-top:10px"><table class="t dense"><thead><tr><th style="text-align:left">Brand</th><th style="text-align:left">What changed (to ${fmt.month(d.m)})</th></tr></thead><tbody>${d.rows.map(r => `<tr><td style="text-align:left;white-space:nowrap">${esc(r.n)}</td><td style="text-align:left;white-space:normal">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+<div class="note">The Investor page and data.json headline keep the month-end figures until the next data pack; the HeyMoon.ai pages in Live use the ladder. Refunds are netted in the original payment month until the receivables sheet has a refund date.</div></div>`;
+}
 // month-to-date line (current month: no growth, no trend point, no projection): payments, new brands and churns so far
 function mtMonthToDate() { const L0 = MT_HM_LIVE; if (!(L0 && L0.ok) || mtHmMode() !== 'live') return ''; const c = L0.cur;   // 9-Dec-26 (Kareem): always shown in Live, including "nothing paid so far"
   return `<div class="plan" style="border-left-color:var(--ink-3)"><b>${fmt.monthLong(L0.curMonth).split(' ')[0]} to date</b> (ladder read ${L0.today}): ${c.rev ? fmt.money(c.rev) + ' from ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid so far'}${c.newBrands.length ? ' · new: ' + c.newBrands.map(esc).join(', ') : ''}${c.churns.length ? ' · churned: ' + c.churns.map(esc).join(', ') : ''}. New brands and churns are already in the brand figures above; revenue counts once the month closes (no growth or trend point for a part month).</div>`; }
@@ -798,6 +852,8 @@ function mtGaps() { const c = mtCacStatus(), g = [];
   if (cash.balance_usd != null) g.push({ level: 'warn', title: 'Cash and burn', detail: 'Cash ' + fmt.moneyFull(cash.balance_usd) + ' and burn ' + fmt.moneyFull(cash.monthly_burn_usd) + '/month as at ' + (cash.as_of || '—') + ', entered in control.json until linked.' });
   else g.push({ level: 'bad', title: 'Cash and burn', detail: 'Not in control.json: the Investor page shows n/a.' });
   const prov = (M.control.ounass.provisional_months || []).filter(m => !state.confirmed.has(m));
+  { const L0 = MT_HM_LIVE; if (L0 && L0.ok && L0.provisional) g.push({ level: 'warn', title: 'HeyMoon.ai ' + fmt.month(L0.lastMonth) + ' provisional', detail: fmt.month(L0.lastMonth) + ' has closed in the live ladder: HeyMoon.ai live figures for it are provisional until ' + mtLiveCfg().provisional_until_day + ' ' + fmt.month(L0.curMonth).slice(0, 3) + ' (late invoices and refunds). The next data pack moves the model from ' + fmt.month(M.latest_month) + '.' });
+    else if (L0 && L0.ok && L0.lastMonth > M.latest_month) g.push({ level: 'warn', title: 'Data pack behind the live ladder', detail: fmt.month(L0.lastMonth) + ' has closed in the ladder; the model (Investor page, company totals, headline) is at ' + fmt.month(M.latest_month) + ' until the next data pack.' }); }
   if (prov.length) g.push({ level: 'warn', title: 'Ounass provisional · ' + prov.map(fmt.month).join(', '), detail: 'Investor figures add the AED ' + fmt.int(M.control.ounass.buffer_aed) + ' buffer back on these months until the final extract confirms them.' });
   return g; }
 function mtChecks() { return (M.checks || []).map(c => Object.assign({ src: /^V/.test(c.id) ? 'v2' : 'engine' }, c)); }
@@ -1957,6 +2013,7 @@ function renderOverview() {
   const sub = s => `<span class="sm" style="font-size:14px;font-weight:400">${s}</span>`;
   root.innerHTML = commCss() + css + `<div class="inv cm ov" data-norename>
 <p class="eb" style="margin:0">Management summary</p><h1 style="margin-top:4px">MoonTech · ${per.label || cLab}</h1>
+${mtHmLiveBand('overview')}
 ${k1 < Lk ? (() => { const hL = H.at(Lk), tL = S.arr_blended ? S.arr_blended[Lk] : null, cL = R(Lk, Lk), cLy = R(Lk - 12, Lk - 12);   // latest-month line (30 Nov): management see the same date as investors
   return `<div class="cd" style="margin-top:10px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;border-left:3px solid var(--coral)"><b>Latest month loaded: ${lab(Lk)}</b><span>Total ARRR ${vM(tL)}</span><span>HeyMoon.ai ARRR ${vM(hL.arr)} · ${vN(hL.scaled)} scaled brands</span><span>Commission revenue ${vM(cL)} (${chg(cL, cLy)} vs ${lab(Lk - 12)}${prov.includes(S.months[Lk]) ? ', provisional' : ''})</span><a href="#" id="ov-latest" style="margin-left:auto">Show ${lab(Lk)} →</a></div>`; })() : ''}
 <div class="cd" style="padding:0;display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px">
@@ -2458,6 +2515,7 @@ function renderControl() {
       return `<div class="card" style="margin-bottom:16px"><p class="eyebrow">Data gaps · inputs to provide</p><h3 class="h3">${gl.filter(g => g.level === 'bad').length ? '<span class="neg">' + gl.filter(g => g.level === 'bad').length + ' missing</span> · ' : ''}${gl.filter(g => g.level === 'warn').length} entered manually or pending</h3>
         <div class="tblwrap"><table class="t dense"><tbody>${gl.length ? gl.map(g => `<tr><td style="width:22px">${ic(g.level)}</td><td style="text-align:left;white-space:nowrap"><b>${esc(g.title)}</b></td><td style="text-align:left;white-space:normal" class="small">${esc(g.detail)}</td></tr>`).join('') : '<tr><td class="muted">No gaps</td></tr>'}</tbody></table></div>
         <div class="note">Listed automatically on every load: inputs missing from the data pack, and figures entered by hand until they come through a source. Send these with the next data pack.</div></div>`; })()}
+    ${mtLiveDiffCard()}
     ${packCard}
     <div class="grid g2">
       <div class="card"><p class="eyebrow">Ounass provisional months</p><h3 class="h3">Buffer AED ${o.buffer_aed.toLocaleString()} · currently <b>${state.buffer === 'on' ? 'held' : 'added back'}</b></h3>
@@ -2526,7 +2584,8 @@ function renderKpis() {
   root.innerHTML = h`<div class="pagehead"><div><p class="eyebrow">01 · KPIs</p><h1 class="h2">Key metrics at a glance</h1>
       <p>The headline numbers management tracks, on the same definitions as the Overview, HeyMoon.ai, Commission and Investor pages. Totals (revenue, GMV, new brands, CAC) cover the selected period; snapshots (ARR, ARPA, churn, pilot outcomes) are as at its last day. LTV is as at the update date.</p></div>
       <div class="muted small">Period: <b>${esc(sel.label)}</b></div></div>
-    <div class="grid g4">
+    ${mtHmLiveBand('kpis')}
+    <div class="grid g4" style="margin-top:12px">
       <div class="card block"><p class="eyebrow">Revenue · ${esc(sel.label)}</p><div class="hero">${fmt.money(sel.rev.total)}</div>
         <div class="delta ${sel.yoy ? (sel.yoy.total >= 0 ? 'up' : 'down') : 'flat'}">${sel.yoy ? fmt.pctS(sel.yoy.total) + ' vs prior year' : 'period total'}</div>
         ${split2('Commission', fmt.money(sel.rev.legacy), 'ROAS', fmt.money(sel.rev.roas))}</div>
@@ -2863,9 +2922,9 @@ function renderSegmentation() {
       // live mode (9-Dec-26): the uncut ladder feeds the HeyMoon.ai Summary; the month-end cut keeps feeding the Control page checks
       try { BUILT_LV = buildLadder(src.recvRows, src.trackerRows, null); BUILT_LV.trackerError = src.trackerError; MT_HM_LIVE = mtBuildLive(exportOf(src, BUILT_LV)); }
       catch (e2) { BUILT_LV = null; MT_HM_LIVE = { ok: false, err: String(e2 && e2.message || e2) }; console.error(e2); }
-      pickBuilt(); renderLadder(); try { if (M && D) renderHeyMoon(); } catch (e3) { console.error(e3); }
+      pickBuilt(); renderLadder(); [renderHeyMoon, renderOverview, renderKpis].forEach(f => { try { if (M && D) f(); } catch (e3) { console.error(e3); } });
       mtLiveReport('ladder', { ok: true, brands: BUILT_ME.rows.length, paid: BUILT_ME.rows.reduce((a, r) => a + r.total, 0), churned: BUILT_ME.counts.dropped, trackerError: src.trackerError, unmatched: BUILT_ME.unmatchedChurn }); }
-    catch (e) { MT_HM_LIVE = { ok: false, err: String(e && e.message || e) }; try { if (M && D) renderHeyMoon(); } catch (e3) {} mtLiveReport('ladder', { ok: false, err: String(e && e.message || e) }); setLadderMsg('<b>Live data problem.</b> Could not load the receivables sheet (' + esc2(String(e && e.message || e)) + '). The ladder is not shown rather than shown stale. Open this page over the web (the published Google Sheets must be reachable from the browser).'); }
+    catch (e) { MT_HM_LIVE = { ok: false, err: String(e && e.message || e) }; [renderHeyMoon, renderOverview, renderKpis].forEach(f => { try { if (M && D) f(); } catch (e3) {} }); mtLiveReport('ladder', { ok: false, err: String(e && e.message || e) }); setLadderMsg('<b>Live data problem.</b> Could not load the receivables sheet (' + esc2(String(e && e.message || e)) + '). The ladder is not shown rather than shown stale. Open this page over the web (the published Google Sheets must be reachable from the browser).'); }
   }
   // kick off once the DOM is ready; independent of the main data build
   // Pack extraction hook (used at data-pack update time to write data/pack/ladder.json + ladder_milestones.json): the full ladder, uncut.
