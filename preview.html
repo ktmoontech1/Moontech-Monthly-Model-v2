@@ -700,6 +700,84 @@ const mtSheetCount = ms => { if (!MT_CAC_SHEET || !MT_CAC_SHEET.ok || !ms.length
 const mtMonthsOf = (m0, m1) => { const o = []; if (!S) return o; for (let k = S.months.indexOf(m0); k >= 0 && k <= S.months.indexOf(m1); k++) o.push(S.months[k]); return o; };
 const mtCacCount = ms => ms.reduce((a, m) => a + ((S.cac_new_brands || [])[S.months.indexOf(m)] || 0), 0);
 const mtHmFirstPaidIn = ms => mtHM().filter(b => ms.includes(b.since)).length;
+
+/* ---- HeyMoon.ai live mode (9-Dec-26, Kareem; push 1 of 3). The HeyMoon.ai Summary and ROAS Ladder read the live ladder
+   (receivables + tracker) instead of the month-end data pack. Rules (CHANGES_V2.md, Locked decisions "HeyMoon.ai live"):
+   brand counts, revenue, ARRR and the other ladder figures run to the last complete month; the current month is shown only
+   as "<Month> to date" (no growth, no trend point); CAC, LTV, LTV/CAC, payback, upgrade rate and NRR stay at month-end;
+   a month just closed is provisional until config live.provisional_until_day. Same brand rules as the build (Touche Prive
+   out, Izil direct entry, Jetour as an L1 pilot) and the same hmModel calculation. Investor page and company totals unchanged. */
+let MT_HM_LIVE = null;   // { ok, today, lastMonth, curMonth, provisional, months, brands, cur: { rev, payers, newBrands, churns }, err }
+let MT_LV_ON = false;    // true only while a live calculation runs (mtWithLive)
+const mtLiveCfg = () => Object.assign({ provisional_until_day: 10, default_mode: 'live' }, (M && M.config && M.config.live) || {});
+const mtHmMode = () => LS('mm.hmMode') || mtLiveCfg().default_mode;
+const mtLiveOn = () => mtHmMode() === 'live' && !!(MT_HM_LIVE && MT_HM_LIVE.ok);
+const mtNextYm = m => { const [y, mm] = m.split('-').map(Number); return mm === 12 ? (y + 1) + '-01' : y + '-' + String(mm + 1).padStart(2, '0'); };
+const mtPrevYm = m => { const [y, mm] = m.split('-').map(Number); return mm === 1 ? (y - 1) + '-12' : y + '-' + String(mm - 1).padStart(2, '0'); };
+function mtChurnYm(s) { s = String(s || '').trim(); if (!s) return null; let mm; if ((mm = s.match(/^(\d{4})-(\d{1,2})/))) return mm[1] + '-' + mm[2].padStart(2, '0');
+  if ((mm = s.match(/^([A-Za-z]{3,9})[\s\-\/,]+(\d{2,4})$/))) { const i = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(mm[1].slice(0, 3).toLowerCase()); let y = +mm[2]; if (y < 100) y += 2000; return i >= 0 ? y + '-' + String(i + 1).padStart(2, '0') : null; }
+  return null; }
+// ladder status engine, ported from pipeline/moontech_ref.py roas_status (Since-month rule; backstop off when months_without_payment_to_churn is null)
+function mtRoasStatus(since, pay, churn, NR, NM) {
+  if (churn != null && churn <= since) churn = since + 1;
+  const out = Array(NM).fill('-'); let state = false, churned = false, last = null;
+  for (let k = since; k < NM; k++) { if (pay[k] > 0) last = k; let act;
+    if (churned) { act = pay[k] > 0; if (act) churn = null; }
+    else if (churn != null && k >= churn) act = false;
+    else { const ref = last != null ? last : since; act = NR == null ? true : ((k - ref) < NR || k === since); }
+    if (act && !state) out[k] = churned ? 'Reactivated' : 'New'; else if (act) out[k] = 'Existing'; else if (state) { out[k] = 'Churned'; churned = true; }
+    state = act; }
+  return out; }
+// live brand list from the uncut ladder (same shape as data.json roas_brands; pipeline pack_loaders.load_ladder + level_monthly rules)
+function mtBuildLive(exp) {
+  const rs = mtRS(), incl = rs.include_as_roas || ['Jetour'], NR = rs.months_without_payment_to_churn == null ? null : rs.months_without_payment_to_churn;
+  const today = exp.today, curM = today.slice(0, 7), lastM = mtPrevYm(curM);
+  if (lastM < M.latest_month) return { ok: false, err: 'the live ladder (' + today + ') is not later than the month-end model (' + M.latest_month + ')' };
+  const months = RAW.base.series.months.slice(); while (months[months.length - 1] < curM) months.push(mtNextYm(months[months.length - 1]));   // to the current month: brand snapshots run to today
+  const NM = months.length, me = {}; (RAW.base.roas_brands || []).forEach(b => { me[b.name] = b; });
+  const cur = { rev: 0, payers: [], newBrands: [], churns: [] }, brands = [];
+  exp.rows.forEach(([name, level, since, churnLab, status, dropped, grid]) => {
+    if (!since) return;
+    const other = !level && !incl.includes(name), hm = !other && mtIsHM({ name, hm_excluded: false });
+    const monthly = Array(NM).fill(0); let curPay = 0;
+    exp.months.forEach((m, i) => { const v = +grid[i] || 0; if (!v) return; const k = months.indexOf(m); if (k >= 0) monthly[k] += v; if (m === curM) curPay += v; });
+    let ckM = dropped ? mtChurnYm(churnLab) : null; if (ckM && ckM <= since) ckM = mtNextYm(since);   // Since-month rule
+    if (hm) { if (curPay) { cur.rev += curPay; cur.payers.push(name); } if (since === curM) cur.newBrands.push(name); if (ckM === curM) cur.churns.push(name); }
+    const sk = months.indexOf(since); if (sk < 0) return;
+    const byk = {}; const ms = exp.milestones[name];
+    (ms || []).forEach(([v, ymv]) => { const k = months.indexOf(ymv); if (k >= 0) byk[k] = Math.max(byk[k] || 0, +v || 0); });
+    let lc = null; const lm = months.map((_, k) => { if (byk[k] != null) lc = Math.max(lc || 0, byk[k]); return lc; });
+    const ck = ckM && ckM <= curM ? months.indexOf(ckM) : null;   // churn recorded for a later month is not yet known
+    const b0 = me[name] || {};
+    brands.push({ name, since, level: level ? 'L' + (lm[NM - 1] || level) : 'CPL', other_pricing: other, migrated: !!b0.migrated, hm_excluded: (rs.exclude_from_new_model || []).includes(name),
+      tier: b0.tier || null, level_monthly: ms ? lm : null, monthly, status_monthly: mtRoasStatus(sk, monthly, ck, NR, NM), in_month_end: !!me[name] });
+  });
+  const d = +today.slice(8, 10), prov = d < mtLiveCfg().provisional_until_day;
+  return { ok: true, today, lastMonth: lastM, curMonth: curM, provisional: prov, months, brands, cur, trackerError: exp.trackerError || null };
+}
+// flow month: revenue, ARRR, ARPA and trends stop at the last complete month in live mode (the data-pack month otherwise)
+const mtFlowK = () => (MT_LV_ON && MT_HM_LIVE && MT_HM_LIVE.ok) ? mtMonthK(MT_HM_LIVE.lastMonth) : L();
+const mtTodayLab = () => { const t = MT_HM_LIVE.today; return (+t.slice(8, 10)) + ' ' + fmt.month(t.slice(0, 7)).slice(0, 3); };
+// run fn with the live month axis and brand list in place of the month-end ones (HeyMoon.ai pages only); always restored
+function mtWithLive(fn) { const S0 = S, D0 = D; S = Object.assign({}, S0, { months: MT_HM_LIVE.months }); D = Object.assign({}, D0, { roas_brands: MT_HM_LIVE.brands }); MT_LV_ON = true;
+  try { return fn(); } finally { S = S0; D = D0; MT_LV_ON = false; } }
+// switch + badge shared by the HeyMoon.ai Summary and the ROAS Ladder
+function mtHmModeBar() {
+  const mode = mtHmMode(), L0 = MT_HM_LIVE, dd = s => { const [y, m, d] = s.split('-'); return (+d) + ' ' + fmt.monthLong(y + '-' + m).split(' ')[0].slice(0, 3) + ' ' + y; };
+  const lastDay = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm, 0)).getUTCDate() + ' ' + fmt.monthLong(m).split(' ')[0].slice(0, 3) + ' ' + y; };
+  const btn = (v, t) => `<button data-hm="${v}" class="${mode === v ? 'on' : ''}">${t}</button>`;
+  let badge;
+  if (mode === 'live' && L0 && L0.ok) badge = `<span class="lvb on">Live · brands to ${dd(L0.today)} · revenue to ${lastDay(L0.lastMonth)}</span>${L0.provisional ? ` <span class="lvb prov">${fmt.month(L0.lastMonth)} provisional until ${mtLiveCfg().provisional_until_day} ${fmt.monthLong(L0.curMonth).split(' ')[0].slice(0, 3)}</span>` : ''} <span class="sm">ladder read ${dd(L0.today)} · CAC, LTV, LTV/CAC, payback, upgrade rate and NRR at month-end (${fmt.month(M.latest_month)})</span>`;
+  else if (mode === 'live' && !L0) badge = `<span class="lvb">Loading the live ladder…</span> <span class="sm">showing month-end (${fmt.month(M.latest_month)}) until it loads</span>`;
+  else if (mode === 'live') badge = `<span class="lvb warn">Live ladder not loaded</span> <span class="sm">showing month-end (${fmt.month(M.latest_month)}): ${esc(L0.err || 'sheet unreachable')}</span>`;
+  else badge = `<span class="lvb">Month-end · to ${lastDay(M.latest_month)}</span> <span class="sm">the data pack, as the Investor page</span>`;
+  if (!document.getElementById('lvb-css')) { const st = document.createElement('style'); st.id = 'lvb-css'; st.textContent = '.lvbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}.lvb{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:10px;background:var(--paper-2);color:var(--ink-2)}.lvb.on{background:rgba(31,138,82,.12);color:#1F8A52}.lvb.prov{background:rgba(176,114,24,.12);color:#B07218}.lvb.warn{background:rgba(192,57,43,.1);color:#C0392B}'; document.head.appendChild(st); }
+  return `<div class="lvbar"><div class="seg hm-mode">${btn('live', 'Live')}${btn('month-end', 'Month-end')}</div>${badge}</div>`;
+}
+function mtHmModeBind(root) { root.querySelectorAll('.hm-mode button').forEach(b => b.addEventListener('click', () => { LS('mm.hmMode', b.dataset.hm); try { renderHeyMoon(); } catch (e) { console.error(e); } try { if (window.mtLadderRerender) window.mtLadderRerender(); } catch (e) { console.error(e); } })); }
+// month-to-date line (current month: no growth, no trend point, no projection): payments, new brands and churns so far
+function mtMonthToDate() { const L0 = MT_HM_LIVE; if (!(L0 && L0.ok) || mtHmMode() !== 'live') return ''; const c = L0.cur;   // 9-Dec-26 (Kareem): always shown in Live, including "nothing paid so far"
+  return `<div class="plan" style="border-left-color:var(--ink-3)"><b>${fmt.monthLong(L0.curMonth).split(' ')[0]} to date</b> (ladder read ${L0.today}): ${c.rev ? fmt.money(c.rev) + ' from ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid so far'}${c.newBrands.length ? ' · new: ' + c.newBrands.map(esc).join(', ') : ''}${c.churns.length ? ' · churned: ' + c.churns.map(esc).join(', ') : ''}. New brands and churns are already in the brand figures above; revenue counts once the month closes (no growth or trend point for a part month).</div>`; }
 function mtCacStatus() {
   if (!S) return null; const Lk = S.months.length - 1, launchK = Math.max(0, mtMonthK(mtRS().launch_month || '2025-11'));
   const ms = []; for (let k = launchK; k <= Lk; k++) ms.push(S.months[k]);
@@ -876,12 +954,12 @@ function computeInvestor() {
    HeyMoon.ai: ARR = last 3 months × 4, active brands per month (first payment to churn / refund month). Tiers use the brand's current tier. */
 function mtTierOf(b, cacSL) { if (b.tier && ['Small', 'Medium', 'Large'].includes(b.tier)) return b.tier; if (!cacSL) return null; const x = (b.paid_to_latest || 0) * 0.5 / cacSL; return x < 1 ? 'Small' : x < 2 ? 'Medium' : 'Large'; }
 function arpaAt(k, cacSL) {   // ARPA = ARR ÷ customers that paid >= arpa.min_paid_3m_usd in the same 3 months (locked with Kareem 18 Nov 2026), both businesses
-  const m = S.months[k]; const Mo = P['M:' + m]; if (!Mo || k < 0) return null;
+  const m = S.months[k]; const Mo = P['M:' + m]; if (k < 0 || !m || (!Mo && !MT_LV_ON)) return null;   // live mode: months after the data pack have HeyMoon.ai figures only
   const ks = [k - 2, k - 1, k].filter(j => j >= 0), THR = ((M.config || {}).arpa || {}).min_paid_3m_usd || 250;
   const o = { n: {}, arr: {}, ks: ks.map(j => S.months[j]), thr: THR };
   const put = (g, arr, n) => { o[g] = (arr != null && n) ? arr / n : null; o.n[g] = n; o.arr[g] = arr; };
-  const segN = sg => (Mo.arpa_n && Mo.arpa_n[sg] != null) ? Mo.arpa_n[sg] : 0;
-  const segArr = sg => (Mo.arpa && Mo.arpa[sg] != null) ? Mo.arpa[sg] * segN(sg) : (segN(sg) ? null : 0);
+  const segN = sg => (Mo && Mo.arpa_n && Mo.arpa_n[sg] != null) ? Mo.arpa_n[sg] : 0;
+  const segArr = sg => (Mo && Mo.arpa && Mo.arpa[sg] != null) ? Mo.arpa[sg] * segN(sg) : (segN(sg) ? null : 0);
   const legN = LEG_SEGS.reduce((a, sg) => a + segN(sg), 0);
   LEG_SEGS.forEach(sg => put(sg, segArr(sg), segN(sg)));
   put('legacy', S.arr_legacy ? S.arr_legacy[k] : null, legN);
@@ -965,7 +1043,7 @@ function hmModel(I) {
     return path; };
   // targets for the first plan year (agreed 25 Nov): Phase 1 starts even by month; scaled brands and ARR on a straight line from the Dec actual to the year-end target; CAC = plan CAC
   // before the year starts: 'pace' (plan from the latest month, or the Dec actual once it exists); during the year: 'track' (actual vs target to date)
-  const target = k1 => { const TY = planCfg.years[0], kD = mtMonthK((TY - 1) + '-12'), Lk = L(), kS = (kD >= 0 && kD <= Lk) ? kD : Lk, a0 = at(kS), p = plan(a0.scaled)[0];
+  const target = k1 => { const TY = planCfg.years[0], kD = mtMonthK((TY - 1) + '-12'), Lk = mtFlowK(), kS = (kD >= 0 && kD <= Lk) ? kD : Lk, a0 = at(kS), p = plan(a0.scaled)[0];
     if (+S.months[k1].slice(0, 4) < TY || kD < 0) return { mode: 'pace', TY, p, a0, kS };
     const m = Math.min(12, k1 - kD), a1 = at(k1), sAct = nm.filter(br => !isDirect(br) && sinceK(br) > kD && sinceK(br) <= k1).length;
     return { mode: 'track', TY, p, a0, kS, m, starts: { a: sAct, t: p.starts / 12 * m }, scaled: { a: a1.scaled, t: a0.scaled + (p.scaled - a0.scaled) * m / 12 }, arr: { a: a1.arr, t: a0.arr + (p.arr - a0.arr) * m / 12 }, cacT: p.cac }; };
@@ -974,7 +1052,7 @@ function hmModel(I) {
   const churnAt = k => { const br = nm.filter(b => sinceK(b) >= 0 && sinceK(b) <= k), out = { paid: br.length, ch: 0, l1: 0, post: 0, scaledN: 0, pilots: 0, pScaled: 0, pLeft: 0, pNoPay: 0, pPaying: 0, young: 0, youngScaled: 0, tts: [], noPayNames: [], slow: [] };
     br.forEach(b => { const ck = churnK(b), gone = ck >= 0 && ck <= k, sc = isScaled(b, gone ? ck : k);
       if (gone) { out.ch++; sc ? out.post++ : out.l1++; } if (sc) out.scaledN++;
-      if (!isDirect(b) && sinceK(b) <= k - PILOT_AGE) { out.pilots++;
+      if (!isDirect(b) && sinceK(b) <= Math.min(k, mtFlowK()) - PILOT_AGE) { out.pilots++;   // pilot age in complete months (live: to the last complete month; outcomes to today)
         if (sc) out.pScaled++; else if (gone) out.pLeft++; else { const after = (b.monthly || []).slice(sinceK(b) + 1, k + 1).some(v => (v || 0) > 0); if (after) out.pPaying++; else { out.pNoPay++; out.noPayNames.push(b.name); } } }
       else if (!isDirect(b)) { out.young++; if (sc) out.youngScaled++; }
       if (!isDirect(b) && sc) { let j = sinceK(b); while (j <= k && lvl(b, j) < 2) j++; if (j <= k) { const m = j - sinceK(b); out.tts.push(m); if (m > PILOT_AGE) out.slow.push(b.name + ' (' + m + ' months)'); } } });
@@ -1324,10 +1402,25 @@ function commTarget(TY) { const cp = ((M.config || {}).commission_plan || {}), e
   const kb1 = Math.min(kb0 + 11, Lk), done = kb1 - kb0 + 1, act = S.rev_legacy.slice(kb0, kb1 + 1).reduce((a, b) => a + (b || 0), 0), wDone = w.slice(0, done).reduce((a, b) => a + b, 0) / ws;
   const base = done >= 12 ? act : act / wDone, target = base * (1 + e.revenue_growth), month = i => target * w[i] / ws;
   return { TY, g: e.revenue_growth, base, est: done < 12, done, act, target, month, kT0: kb0 + 12 }; }
-function renderHeyMoon() {
+function renderHeyMoon() {   // live mode (9-Dec-26): month-end tiles for CAC, upgrade rate, NRR and the LTV strip, live ladder for the rest
+  if (!document.getElementById('page-heymoon')) return;
+  if (!mtLiveOn()) return renderHeyMoonCore(null, false);
+  const me = renderHeyMoonCore(null, true);
+  return mtWithLive(() => renderHeyMoonCore(me, false));
+}
+// live period: a period ending at the data-pack month runs to the last complete month (12 months and single months move; others extend)
+function mtLivePeriod(per) {
+  if (!MT_LV_ON || !per || per.end !== M.latest_month) return per;
+  const e = MT_HM_LIVE.lastMonth, sh = mtMonthK(e) - mtMonthK(per.end), k = Object.keys(P).find(x => P[x] === per) || '';
+  const moving = k.startsWith('TTM:') || k.startsWith('M:'), st = moving ? S.months[mtMonthK(per.start) + sh] : per.start;
+  const label = k.startsWith('TTM:') ? '12 months to ' + fmt.month(e) : k.startsWith('M:') ? fmt.month(e) : k === 'SL' ? 'Since ROAS launch (' + fmt.month(st) + '–' + fmt.month(e) + ')'
+    : k.startsWith('YTD:') ? e.slice(0, 4) + ' YTD (' + fmt.month(st).slice(0, 3) + '–' + fmt.month(e).slice(0, 3) + ')' : mtRangeLab(mtMonthK(st), mtMonthK(e)) + ' (to date)';
+  return Object.assign({}, per, { start: st, end: e, label });
+}
+function renderHeyMoonCore(me, dry) {
   const root = document.getElementById('page-heymoon'); if (!root) return;
   const I = computeInvestor(); const { nm, sum, win, sinceK, churnK, paidBy, churnedBy, activeAt, nmRev, nmRet, upgrade, launchK, NM_MARGIN } = I;
-  const Lk = L(), per = P[state.period] || P['TTM:' + M.latest_month];
+  const Lk = L(), per = mtLivePeriod(P[state.period] || P['TTM:' + M.latest_month]);
   const k0 = mtMonthK(per.start), k1 = Math.min(mtMonthK(per.end), Lk), n = k1 - k0 + 1, pk1 = k0 - 1, pk0 = k0 - n;
   const mOf = ks => ks.map(k => S.months[k]), lab = k => fmt.month(S.months[k]), rng = mtRangeLab;
   const H = hmModel(I), { THR, DIRECT, lvl, entryLvl, isDirect, isScaled, live, paid3, w3 } = H;   // shared HeyMoon.ai calculation (same as the Investor tab)
@@ -1344,6 +1437,8 @@ function renderHeyMoon() {
     return { rev: nmRev(ks), starts, mig, dir, cac, csp, cn, ew, up: u, nrr };
   };
   const c = M_(k1), p = M_(pk1), w = W_(k0, k1), wp = W_(pk0, pk1);
+  // live (9-Dec-26, Kareem): brand snapshots run to today when the period runs to the last complete month; flows stay at k1
+  const kF = mtFlowK(), kS = (MT_LV_ON && k1 === kF) ? Lk : k1, cS = kS === k1 ? c : M_(kS), sLab = kS === k1 ? lab(k1) : 'to ' + mtTodayLab(), LkLab = MT_LV_ON ? 'to ' + mtTodayLab() : lab(Lk);
   // ---- formatting helpers
   const dN = (a, b) => (a == null || b == null) ? '' : `<div class="val2" style="color:${a - b > 0 ? '#1F8A52' : a - b < 0 ? '#C0392B' : 'var(--ink-3)'}">${a - b > 0 ? '▲ +' : a - b < 0 ? '▼ −' : '■ '}${Math.abs(a - b)} <span class="sm" style="font-weight:400">vs ${pLab}</span></div>`;
   const dGs = (n, ...a) => n >= mtCol().small_base_brands ? dG(...a) : dG(...a).replace(/color:#(1F8A52|C0392B)/, 'color:var(--ink-3)').replace(/(<\/div>)$/, ' <span style="font-weight:400">· small base, no colour</span>$1');   // small-base rule (30 Nov)
@@ -1356,7 +1451,7 @@ function renderHeyMoon() {
   const tile = (l, v, ch, s) => `<div class="cd"><p class="eb">${l}</p><div class="mid">${v}</div>${ch || ''}${s ? '<div class="sm">' + s + '</div>' : ''}</div>`;
   // ---- plan line (2027 targets, same funnel as the Investor plan)
   const TG = H.target(k1), plan = Object.assign({ y: TG.TY }, TG.p);   // first plan year, same funnel and config inputs as the Investor plan, from the latest month (as the Investor tab)
-  const runRate = W_(Math.max(0, Lk - 2), Lk).starts * 4, paceR = plan.starts ? runRate / plan.starts : null;
+  const runRate = W_(Math.max(0, kF - 2), kF).starts * 4, paceR = plan.starts ? runRate / plan.starts : null;
   const paceCol = paceR == null ? '#E8401C' : paceR >= 1 ? '#1F8A52' : paceR >= 0.5 ? '#B07218' : '#C0392B', paceBg = paceR == null ? 'var(--card)' : paceR >= 1 ? 'rgba(31,138,82,.08)' : paceR >= 0.5 ? 'rgba(176,114,24,.10)' : 'rgba(192,57,43,.08)';
   // ---- funnel: brands that started Phase 1 in the period, where they are now
   const coh = nm.filter(br => !isDirect(br) && sinceK(br) >= k0 && sinceK(br) <= k1), cohMig = coh.filter(br => br.migrated), cohDir = nm.filter(br => isDirect(br) && sinceK(br) >= k0 && sinceK(br) <= k1);
@@ -1369,58 +1464,67 @@ function renderHeyMoon() {
   const fBar = coh.length ? `<div style="display:flex;height:14px;border-radius:3px;overflow:hidden;margin:6px 0 12px">${segs.map(([a, col]) => a.length ? `<i style="flex:${a.length};background:${col}"></i>` : '').join('')}</div>` : '';
   // ---- watch list: active brands with 3+ quiet months at the latest month
   const lastPaid = br => { for (let k = Lk; k >= 0; k--) if ((br.monthly[k] || 0) > 0) return k; return -1; };
-  const watch = nm.filter(br => live(br, Lk)).map(br => ({ br, lp: lastPaid(br) })).filter(x => x.lp >= 0 && Lk - x.lp >= 3)
-    .map(x => ({ name: x.br.name, sc: isScaled(x.br, Lk), lvl: lvl(x.br, Lk), lp: x.lp, q: Lk - x.lp, paid: sum((x.br.monthly || []).slice(0, Lk + 1)) }))
+  const watch = nm.filter(br => live(br, Lk)).map(br => ({ br, lp: lastPaid(br) })).filter(x => x.lp >= 0 && kF - x.lp >= 3)
+    .map(x => ({ name: x.br.name, sc: isScaled(x.br, Lk), lvl: lvl(x.br, Lk), lp: x.lp, q: kF - x.lp, paid: sum((x.br.monthly || []).slice(0, Lk + 1)) }))
     .sort((a, b) => (b.sc - a.sc) || (b.q - a.q) || a.name.localeCompare(b.name));
   const hmLg = arr => '<div class="sm" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px">' + arr.map(([col, t]) => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${col};margin-right:6px"></i>${t}</span>`).join('') + '</div>';
   // ---- ladder snapshot at the latest month: live brands by current ROAS level, ARR, moves up in the period
   const curL = br => DIRECT.includes(br.name) && ((br.level_monthly || [])[Lk] || 0) < 2 ? 'D' : Math.max(1, (br.level_monthly || [])[Lk] || 1);
   const movedUp = br => { const sk = sinceK(br); if (sk > k1 || !br.level_monthly) return false; const l0 = sk < k0 ? (br.level_monthly[k0 - 1] || 0) : entryLvl(br), l1 = br.level_monthly[k1] || 0; return l1 > l0; };
-  const liveNow = nm.filter(br => live(br, Lk)), arrNow = sum(liveNow.map(br => paid3(br, Lk))) * 4;
+  const liveNow = nm.filter(br => live(br, Lk)), arrNow = sum(liveNow.map(br => paid3(br, kF))) * 4;   // ARRR at the flow month
   const groups = [['L1 (Phase 1)', br => curL(br) === 1], ['L2', br => curL(br) === 2], ['L3', br => curL(br) === 3], ['L4+', br => typeof curL(br) === 'number' && curL(br) >= 4], ['Direct entry (migrated)', br => curL(br) === 'D']];
-  const ladRows = groups.map(([l, f]) => { const g = liveNow.filter(f); const a = sum(g.map(br => paid3(br, Lk))) * 4; return g.length ? `<tr><td>${l}</td><td>${g.length}</td><td>${vM(a)}</td><td>${arrNow ? vP(a / arrNow) : '—'}</td><td>${g.filter(movedUp).length || ''}</td></tr>` : ''; }).join('');
+  const ladRows = groups.map(([l, f]) => { const g = liveNow.filter(f); const a = sum(g.map(br => paid3(br, kF))) * 4; return g.length ? `<tr><td>${l}</td><td>${g.length}</td><td>${vM(a)}</td><td>${arrNow ? vP(a / arrNow) : '—'}</td><td>${g.filter(movedUp).length || ''}</td></tr>` : ''; }).join('');
+  // month-end tiles (live mode keeps these at the data-pack month: CAC, upgrade rate, NRR, LTV, LTV/CAC, payback)
+  const meTag = dry ? ' · month-end' : '';
+  const tCac = me ? me.tCac : tile('CAC · ' + rng(w.ew[0], w.ew[w.ew.length - 1]) + meTag, vM(w.cac), wp ? dG(w.cac, wp.cac, true, null, wLab(wp)) : '', vM(w.csp) + ' ÷ ' + (w.cn || 0) + ' new brands' + (n < 3 ? ' · last 3 months (one month is too noisy)' : ''));
+  const tUp = me ? me.tUp : tile('Upgrade rate · ' + rng(w.ew[0], w.ew[w.ew.length - 1]) + meTag, vP(w.up.rate), wp ? dG(w.up.rate, wp.up.rate, false, 'pts', wLab(wp)) : '', w.up.up + ' of ' + w.up.act + ' brands moved up a ROAS level');
+  const tNrr = me ? me.tNrr : tile('NRR · ' + (w.nrr ? rng(w.ew[0], w.ew[w.ew.length - 1]) : '—') + meTag, vP(w.nrr && w.nrr.nrr), wp && wp.nrr && w.nrr ? dG(w.nrr.nrr, wp.nrr.nrr, false, 'pts', wLab(wp)) : '', w.nrr ? 'GRR ' + vP(w.nrr.grr) + ' · ' + w.nrr.cohort + ' brands: ' + vM(w.nrr.base) + ' → ' + vM(w.nrr.now) : 'Needs a prior window');
+  const tStrip = me ? me.tStrip : `<div class="strip">${dry ? '<span><b>Month-end · ' + lab(k1) + '</b></span>' : ''}<span>LTV <b>${vM(c.ltv)}</b> (ARPA × ${vP(NM_MARGIN)} ÷ ${vP(c.churn)} churn)</span><span>Fully loaded CAC <b>${vM(c.cac)}</b> (${vM(c.spend)} ÷ ${c.cacN} brands since ${lab(Math.max(0, launchK))})</span><span>LTV / CAC <b>${fmt.x(c.ltvcac)}</b></span><span>Payback <b>${fmt.mo(c.payback)}</b></span></div>`;
+  if (dry) return { tCac, tUp, tNrr, tStrip };
   const css = `<style>.hm .fun td,.hm .fun th{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;font-size:13.5px}.hm .fun td:first-child,.hm .fun th:first-child{text-align:left}.hm .fun th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600}.hm .strip{display:flex;gap:28px;flex-wrap:wrap;margin-top:12px;padding:12px 18px;background:var(--card);border:1px solid var(--rule);border-radius:4px;font-size:13px;color:var(--ink-2)}.hm .strip b{color:var(--ink)}.hm .plan{border-left:3px solid #E8401C;background:var(--card);padding:12px 18px;margin-top:14px;font-size:14px}.hm .g2c{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}@media(max-width:900px){.hm .g2c{grid-template-columns:1fr}}</style>`;
   root.innerHTML = css + `<div class="inv hm">
 <p class="eb" style="margin:0">HeyMoon.ai · summary</p><h1 style="margin-top:4px">HeyMoon.ai · ${per.label || cLab}</h1>
-<p class="lead">Period from the header. Each figure is compared with the previous period of the same length (${pLab}). Year-on-year comparisons switch on from Jan-27.</p>
+${mtHmModeBar()}
+<p class="lead">Period from the header${MT_LV_ON ? ', run to the last complete month' : ''}. Each figure is compared with the previous period of the same length (${pLab}). Year-on-year comparisons switch on from Jan-27.</p>
+${mtMonthToDate()}
 <div class="sec" style="margin-top:8px"><h2 class="st">Growth</h2><div class="g4">
  ${hot('ARR · ' + lab(k1), vM(c.arr), p ? dG(c.arr, p.arr) : '', 'Revenue in ' + cLab + ': ' + vM(w.rev) + ' · ARR = last 3 months × 4')}
- ${hot('Active brands · ' + lab(k1), c.active + ' <span style="font-size:20px;color:rgba(255,255,255,.85)">· ' + (c.payN != null ? c.payN : '—') + ' paying</span>', p ? dN(c.active, p.active) : '', 'Active per the ladder (CSM); paying = paid in the last 3 months')}
+ ${hot('Active brands · ' + sLab, cS.active + ' <span style="font-size:20px;color:rgba(255,255,255,.85)">· ' + (c.payN != null ? c.payN : '—') + ' paying</span>', p ? dN(cS.active, p.active) : '', 'Active per the ladder (CSM); paying = paid in the last 3 months' + (kS !== k1 ? ' to ' + lab(k1) : ''))}
  ${hot('Phase 1 starts · ' + cLab, w.starts, wp ? dN(w.starts, wp.starts) : '', (w.mig ? 'incl. ' + w.mig + ' migrated from Commission · ' : '') + (w.dir ? '+ ' + w.dir + ' direct entry · ' : '') + paidBy(k1).filter(br => !isDirect(br)).length + ' since launch')}
- ${hot('Scaled brands · ' + lab(k1), c.scaled, p ? dN(c.scaled, p.scaled) : '', 'Active at ladder level 2+ (incl. direct entry)')}
+ ${hot('Scaled brands · ' + sLab, cS.scaled, p ? dN(cS.scaled, p.scaled) : '', 'Active at ladder level 2+ (incl. direct entry)')}
 </div></div>
-${TG.mode === 'track' ? hmTrack(TG, w.cac, vM) : `<div class="plan" style="border-left-color:${paceCol};background:${paceBg}"><b>Target for ${plan.y}:</b> ${fmt.int(plan.starts)} Phase 1 starts, about ${fmt.int(plan.scaled)} scaled brands, ${vM(plan.arr)} ARR by year end. <b>Today:</b> ${fmt.int(runRate)} starts a year (run rate), ${c.scaled} scaled brands, ${vM(c.arr)} ARR. That needs about ${fmt.int(plan.starts / 12)} Phase 1 starts a month; the last 3 months averaged ${(runRate / 12).toFixed(0)}.</div>`}
+${TG.mode === 'track' ? hmTrack(TG, w.cac, vM) : `<div class="plan" style="border-left-color:${paceCol};background:${paceBg}"><b>Target for ${plan.y}:</b> ${fmt.int(plan.starts)} Phase 1 starts, about ${fmt.int(plan.scaled)} scaled brands, ${vM(plan.arr)} ARR by year end. <b>Today:</b> ${fmt.int(runRate)} starts a year (run rate), ${cS.scaled} scaled brands, ${vM(c.arr)} ARR. That needs about ${fmt.int(plan.starts / 12)} Phase 1 starts a month; the last 3 months averaged ${(runRate / 12).toFixed(0)}.</div>`}
 <div class="sec"><h2 class="st">Economics</h2><div class="g4">
- ${tile('CAC · ' + rng(w.ew[0], w.ew[w.ew.length - 1]), vM(w.cac), wp ? dG(w.cac, wp.cac, true, null, wLab(wp)) : '', vM(w.csp) + ' ÷ ' + (w.cn || 0) + ' new brands' + (n < 3 ? ' · last 3 months (one month is too noisy)' : ''))}
- ${(() => { const cs = H.churnAt(k1), seg = (n, col) => n ? `<span style="flex:${n};background:${col}"></span>` : '', mo = x => x == null ? '—' : (x % 1 ? x.toFixed(1) : x) + (x === 1 ? ' month' : ' months');
+ ${tCac}
+ ${(() => { const cs = H.churnAt(kS), seg = (n, col) => n ? `<span style="flex:${n};background:${col}"></span>` : '', mo = x => x == null ? '—' : (x % 1 ? x.toFixed(1) : x) + (x === 1 ? ' month' : ' months');
    const bar = `<div style="display:flex;height:8px;border-radius:2px;overflow:hidden;margin:8px 0 6px">${seg(cs.pScaled, '#1F8A52')}${seg(cs.pLeft, '#C0392B')}${seg(cs.pNoPay, '#D99A1E')}${seg(cs.pPaying, '#8A8A8A')}</div>`;
-   return tile('Pilot outcomes · all pilots 3+ months old · ' + lab(k1), vP(cs.conv) + ' <span style="font-size:15px;font-weight:500">scaled</span>', '', bar + `Of ${cs.pilots} pilots started ${cs.age}+ months ago: scaled ${cs.pScaled} · left ${cs.pLeft} (${vP(cs.l1rate)}) · at L1, not paid since ${cs.pNoPay}${cs.pPaying ? ' · at L1, paying ' + cs.pPaying : ''}. ${cs.young} newer pilots, too early to judge${cs.youngScaled ? ' (' + cs.youngScaled + ' already scaled)' : ''}.<br>Time to scale: median ${mo(cs.ttsMed)} · ${cs.tts.length} brands, ${cs.ttsMax != null && cs.ttsMax <= cs.age ? 'all within ' + cs.age : 'longest ' + mo(cs.ttsMax)}`); })()}
- ${tile('Upgrade rate · ' + rng(w.ew[0], w.ew[w.ew.length - 1]), vP(w.up.rate), wp ? dG(w.up.rate, wp.up.rate, false, 'pts', wLab(wp)) : '', w.up.up + ' of ' + w.up.act + ' brands moved up a ROAS level')}
- ${(() => { const cs = H.churnAt(k1); return tile('Churn · ' + lab(k1), vP(cs.rate), '<span class="sm">' + cs.ch + ' of ' + cs.paid + ' brands</span>', 'At L1: ' + cs.l1 + ' (see pilot outcomes) · After scaling: ' + cs.post + ' of ' + cs.scaledN + ' · ' + vP(cs.postAnn) + ' a year'); })()}
+   return tile('Pilot outcomes · all pilots 3+ months old · ' + sLab, vP(cs.conv) + ' <span style="font-size:15px;font-weight:500">scaled</span>', '', bar + `Of ${cs.pilots} pilots started ${cs.age}+ months ago: scaled ${cs.pScaled} · left ${cs.pLeft} (${vP(cs.l1rate)}) · at L1, not paid since ${cs.pNoPay}${cs.pPaying ? ' · at L1, paying ' + cs.pPaying : ''}. ${cs.young} newer pilots, too early to judge${cs.youngScaled ? ' (' + cs.youngScaled + ' already scaled)' : ''}.<br>Time to scale: median ${mo(cs.ttsMed)} · ${cs.tts.length} brands, ${cs.ttsMax != null && cs.ttsMax <= cs.age ? 'all within ' + cs.age : 'longest ' + mo(cs.ttsMax)}`); })()}
+ ${tUp}
+ ${(() => { const cs = H.churnAt(kS); return tile('Churn · ' + sLab, vP(cs.rate), '<span class="sm">' + cs.ch + ' of ' + cs.paid + ' brands</span>', 'At L1: ' + cs.l1 + ' (see pilot outcomes) · After scaling: ' + cs.post + ' of ' + cs.scaledN + ' · ' + vP(cs.postAnn) + ' a year'); })()}
 </div><div class="g4" style="margin-top:14px">
  ${tile('ARPA · ' + lab(k1), vM(c.arpa), p ? dG(c.arpa, p.arpa) : '', vM(c.ar.arr && c.ar.arr.ROAS) + ' ARR ÷ ' + (c.payN || 0) + ' paying brands')}
  ${tile('ARR per scaled brand · ' + lab(k1), vM(c.aps), p ? dGs(c.spN, c.aps, p.aps) : '', 'Scaled-brand ARR ÷ ' + c.spN + ' scaled brands that paid in the last 3 months')}
  ${tile('Spend per scaled brand · to ' + lab(k1), c.spm != null ? c.spm.toFixed(1) + '×' : '—', p ? dGs(c.p1n, c.spm, p.spm) : '', 'Average paid to date by the ' + c.p1n + ' brands that scaled from Phase 1, vs the $1,000 Phase 1')}
- ${tile('NRR · ' + (w.nrr ? rng(w.ew[0], w.ew[w.ew.length - 1]) : '—'), vP(w.nrr && w.nrr.nrr), wp && wp.nrr && w.nrr ? dG(w.nrr.nrr, wp.nrr.nrr, false, 'pts', wLab(wp)) : '', w.nrr ? 'GRR ' + vP(w.nrr.grr) + ' · ' + w.nrr.cohort + ' brands: ' + vM(w.nrr.base) + ' → ' + vM(w.nrr.now) : 'Needs a prior window')}
+ ${tNrr}
 </div>
-<div class="strip"><span>LTV <b>${vM(c.ltv)}</b> (ARPA × ${vP(NM_MARGIN)} ÷ ${vP(c.churn)} churn)</span><span>Fully loaded CAC <b>${vM(c.cac)}</b> (${vM(c.spend)} ÷ ${c.cacN} brands since ${lab(Math.max(0, launchK))})</span><span>LTV / CAC <b>${fmt.x(c.ltvcac)}</b></span><span>Payback <b>${fmt.mo(c.payback)}</b></span></div></div>
+${tStrip}</div>
 <div class="sec"><h2 class="st">Funnel · brands that started Phase 1 in ${cLab}, where they are now</h2><p class="sm" style="margin:-6px 0 10px">This period's starts only, whatever their age. The pilot outcomes tile above is different: every pilot started at least 3 months ago, so its rates are settled.</p><div class="cd">${fBar}
-<table class="fun" style="width:100%;border-collapse:collapse"><thead><tr><th>Stage (at ${lab(Lk)})</th><th>Brands</th><th>Share</th></tr></thead><tbody>
+<table class="fun" style="width:100%;border-collapse:collapse"><thead><tr><th>Stage (${MT_LV_ON ? LkLab : 'at ' + lab(Lk)})</th><th>Brands</th><th>Share</th></tr></thead><tbody>
 ${fRow('Scaled, still active', fS, '#1F8A52')}${fRow('Scaled, then lost', fLS, '#8A5A12')}${fRow('In Phase 1, started in the last 3 months', fPr, '#E8401C')}${fRow('In Phase 1 for 3+ months', fPo, '#F0997B')}${fRow('Lost at Phase 1', fLP, 'var(--ink-3)')}
 <tr><td><b>Started on Phase 1</b>${cohMig.length ? ' <span class="sm">(incl. ' + cohMig.length + ' migrated from Commission)</span>' : ''}</td><td><b>${coh.length}</b></td><td></td></tr>
 ${cohDir.length ? `<tr><td style="padding-top:14px"><b>Direct entry</b> <span class="sm">(entered at level 2+ without Phase 1; counted as scaled)</span></td><td style="padding-top:14px">${cohDir.length}</td><td style="padding-top:14px">${dirAct} active</td></tr>` : ''}</tbody></table>
 <div class="sm" style="margin-top:8px">Direct entry = a brand migrated from Commission that started above L1 without a Phase 1. Brands that reach L2 within their first month did Phase 1 and moved up in the same month, so they count as Phase 1 starts. Pick a longer period (YTD, 12 months) for the full picture; recent starts have not had time to scale.</div></div></div>
-<div class="sec"><h2 class="st">Ladder · where today's brands sit (${lab(Lk)})</h2><div class="cd">
+<div class="sec"><h2 class="st">Ladder · where today's brands sit (${LkLab})</h2><div class="cd">
 <table class="fun" style="width:100%;border-collapse:collapse"><thead><tr><th>ROAS ladder level</th><th>Active brands</th><th>ARR</th><th>Share of ARR</th><th>Moved up in ${cLab}</th></tr></thead><tbody>${ladRows}
 <tr><td><b>Total</b></td><td><b>${liveNow.length}</b></td><td><b>${vM(arrNow)}</b></td><td>100%</td><td><b>${liveNow.filter(movedUp).length || ''}</b></td></tr></tbody></table>
-<div class="sm" style="margin-top:8px">ARR by level = each brand's last 3 months × 4. "Moved up" = brands whose level rose during the period, counted at their current level. Full detail on the <a href="#" data-goto="ladder">ROAS Ladder</a>.</div></div></div>
+<div class="sm" style="margin-top:8px">ARR by level = each brand's last 3 months × 4${MT_LV_ON ? ' (to ' + lab(kF) + ')' : ''}. "Moved up" = brands whose level rose during the period, counted at their current level. Full detail on the <a href="#" data-goto="ladder">ROAS Ladder</a>.</div></div></div>
 <div class="sec"><h2 class="st">Trends</h2><div class="g2c">
  <div class="cd"><p class="eb">Revenue and ARR by month</p><div class="chart" id="hm-c1"></div>${hmLg([['var(--c-roas)','Revenue'],['var(--ink)','ARR (right axis)']])}</div>
  <div class="cd"><p class="eb">Acquisition spend and Phase 1 starts by month</p><div class="chart" id="hm-c2"></div>${hmLg([['var(--c-roas)','Acquisition spend'],['var(--ink)','Phase 1 starts (right axis)']])}</div>
  <div class="cd"><p class="eb">Active, paying and scaled brands</p><div class="chart" id="hm-c3"></div>${hmLg([['var(--ink)','Active'],['var(--c-roas)','Paying (3 months)'],['#1F8A52','Scaled']])}</div>
  <div class="cd"><p class="eb">Revenue: brands in their first quarter vs older brands</p><div class="chart" id="hm-c4"></div>${hmLg([['#F0997B','Brands in their first quarter'],['var(--c-roas)','Older brands']])}</div>
 </div></div>
-<div class="sec"><h2 class="st">Watch list · 3+ months without a payment (${lab(Lk)})</h2><div class="cd">
+<div class="sec"><h2 class="st">Watch list · 3+ months without a payment (${LkLab}${MT_LV_ON ? '; quiet months counted to ' + lab(kF) : ''})</h2><div class="cd">
 ${watch.length ? `<table class="fun" style="width:100%;border-collapse:collapse"><thead><tr><th>Brand</th><th>Stage</th><th>Last paid</th><th>Quiet months</th><th>Paid to date</th></tr></thead><tbody>${watch.map(x => `<tr><td>${esc(x.name)}</td><td>${x.sc ? (x.lvl >= 2 ? 'Scaled (L' + x.lvl + ')' : 'Scaled (direct entry)') : 'Phase 1'}</td><td>${lab(x.lp)}</td><td>${x.q}</td><td>${vM(x.paid)}</td></tr>`).join('')}</tbody></table>` : '<div class="sm">No brands with 3+ quiet months.</div>'}
 <div class="sm" style="margin-top:8px">A prompt for the CSM conversation; the CSM decides who has churned. Not used in any metric.</div></div></div>
 <details><summary>Definitions</summary><dl>
@@ -1442,6 +1546,7 @@ ${watch.length ? `<table class="fun" style="width:100%;border-collapse:collapse"
 <p class="sm" style="margin-top:16px">All brands: <a href="#" data-goto="ladder">ROAS Ladder</a> · spend detail: <a href="#" data-goto="cac">CAC</a></p>
 </div>`;
   root.querySelectorAll('[data-goto]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const b = document.querySelector('#tabs button[data-page="' + a.dataset.goto + '"]'); if (b) b.click(); }));
+  mtHmModeBind(root);
   // ---- charts: the period, or the last 12 months if the period is shorter than 6 months
   try {
     const ce = Math.min(k1, Lk), cs = n >= 6 ? k0 : Math.max(mtMonthK('2026-01'), ce - 11), ks = win(cs, ce), labs = ks.map(k => fmt.month(S.months[k])), full = ks.map(k => fmt.monthLong(S.months[k]));
@@ -2708,7 +2813,7 @@ function renderSegmentation() {
   const avatar = name => { let hh = 0; for (let i = 0; i < name.length; i++) hh = (hh * 31 + name.charCodeAt(i)) >>> 0; const ini = name.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join(''); return '<span class="avatar" style="background:' + AV_COLORS[hh % AV_COLORS.length] + '">' + ini + '</span>'; };
   const tierOf = v => v >= 4500 ? 5 : v >= 3600 ? 4 : v >= 2700 ? 3 : v >= 1800 ? 2 : 1;
 
-  let BUILT = null, sortMode = (function () { try { return localStorage.getItem('mm.ladderSort') || 'arpa'; } catch (e) { return 'arpa'; } })();
+  let BUILT = null, BUILT_ME = null, BUILT_LV = null, sortMode = (function () { try { return localStorage.getItem('mm.ladderSort') || 'arpa'; } catch (e) { return 'arpa'; } })();
 
   function renderLadder() {
     const root = document.getElementById('page-ladder'); if (!root || !BUILT) return;
@@ -2720,7 +2825,7 @@ function renderSegmentation() {
     const warns = [];
     if (built.trackerError) warns.push(built.trackerError);
     if (built.unmatchedChurn.length) warns.push('Churn match warning: ' + built.unmatchedChurn.map(esc2).join(', ') + ' — churned in the tracker but no matching brand in receivables, so NOT auto-dropped.');
-    const mCols = built.months;
+    const live = built === BUILT_LV, mCols = built.months.map((m, i) => (live && i === built.months.length - 1) ? Object.assign({}, m, { label: m.label + ' to date' }) : m);
     const step = v => v == null ? '<span class="step none">–</span>' : '<span class="step">' + v + 'mo</span>';
     let t = '<div class="lad-scroll"><table class="lad"><thead><tr><th class="txt">Client</th><th>Mo.</th><th>Level</th><th>1→2</th><th>2→3</th><th>3→4</th>' + mCols.map(m => '<th>' + m.label + '</th>').join('') + '<th>Total</th><th>ARPA</th><th class="txt">Status</th><th class="txt">Churn month</th></tr></thead><tbody>';
     rows.forEach(r => {
@@ -2733,8 +2838,10 @@ function renderSegmentation() {
         + '<td class="txt keep">' + (r.dropped ? (r.churnMonth ? '<b>' + esc2(r.churnMonth) + '</b>' : '<span class="muted">not set</span>') : '') + '</td></tr>';
     });
     t += '</tbody></table></div>';
-    root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">06 · ROAS Ladder</p><h1 class="h2">ROAS clients, live from receivables + tracker</h1>'
-      + '<p>Paid invoices drive activation, milestone movement, the monthly grid and ARPA (M1–M2 = spend to date, M3+ = latest paid × 12). Churn comes only from the ROAS tracker. Cut at the model update date, ' + built.today.toISOString().slice(0, 10) + ' — later payments and churn in the sheets are not counted until the next data pack.</p></div></div>'
+    root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">06 · ROAS Ladder</p><h1 class="h2">ROAS clients, live from receivables + tracker</h1>' + mtHmModeBar()
+      + '<p>Paid invoices drive activation, milestone movement, the monthly grid and ARPA (M1–M2 = spend to date, M3+ = latest paid × 12). Churn comes only from the ROAS tracker. '
+      + (live ? 'Live: every payment and churn in the sheets to ' + built.today.toISOString().slice(0, 10) + '; the last column is the current month to date (not in any HeyMoon.ai figure until the month closes).'
+        : 'Cut at the model update date, ' + built.today.toISOString().slice(0, 10) + ' — later payments and churn in the sheets are not counted until the next data pack.') + '</p></div></div>'
       + '<div class="grid g4">'
       + '<div class="card block"><p class="eyebrow">Fleet ARPA</p><div class="hero">' + money(built.fleetARPA) + '</div><div class="muted small">across ' + built.counts.brands + ' qualifying brands</div></div>'
       + '<div class="card"><p class="eyebrow">Brands on ladder</p><div class="hero">' + built.counts.brands + '</div><div class="muted small">≥1 paid ROAS invoice</div></div>'
@@ -2746,20 +2853,27 @@ function renderSegmentation() {
       + '<div class="chips">' + chips + '</div>'
       + '<div class="ctl" style="margin:0"><label>Sort</label><div class="seg" id="lad-sort"><button data-sort="arpa" class="' + (sortMode === 'arpa' ? 'on' : '') + '">ARPA</button><button data-sort="level" class="' + (sortMode === 'level' ? 'on' : '') + '">Level</button></div></div>'
       + '</div>' + t + '</div>';
+    mtHmModeBind(root);
     root.querySelectorAll('#lad-sort button').forEach(b => b.addEventListener('click', () => { sortMode = b.dataset.sort; try { localStorage.setItem('mm.ladderSort', sortMode); } catch (e) {} renderLadder(); }));
   }
   function setLadderMsg(msg) { const root = document.getElementById('page-ladder'); if (root) root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">06 · ROAS Ladder</p><h1 class="h2">ROAS clients</h1></div></div><div class="card">' + msg + '</div>'; }
 
   async function initLadder() {
     setLadderMsg('<div class="loading">Loading the ROAS ladder from the live sheets…</div>');
-    try { const src = await fetchLadderSources(); await mtWaitCut(); BUILT = buildLadder(src.recvRows, src.trackerRows, mtCutKey()); BUILT.trackerError = src.trackerError; renderLadder();
-      mtLiveReport('ladder', { ok: true, brands: BUILT.rows.length, paid: BUILT.rows.reduce((a, r) => a + r.total, 0), churned: BUILT.counts.dropped, trackerError: src.trackerError, unmatched: BUILT.unmatchedChurn }); }
-    catch (e) { mtLiveReport('ladder', { ok: false, err: String(e && e.message || e) }); setLadderMsg('<b>Live data problem.</b> Could not load the receivables sheet (' + esc2(String(e && e.message || e)) + '). The ladder is not shown rather than shown stale. Open this page over the web (the published Google Sheets must be reachable from the browser).'); }
+    try { const src = await fetchLadderSources(); await mtWaitCut(); BUILT_ME = buildLadder(src.recvRows, src.trackerRows, mtCutKey()); BUILT_ME.trackerError = src.trackerError;
+      // live mode (9-Dec-26): the uncut ladder feeds the HeyMoon.ai Summary; the month-end cut keeps feeding the Control page checks
+      try { BUILT_LV = buildLadder(src.recvRows, src.trackerRows, null); BUILT_LV.trackerError = src.trackerError; MT_HM_LIVE = mtBuildLive(exportOf(src, BUILT_LV)); }
+      catch (e2) { BUILT_LV = null; MT_HM_LIVE = { ok: false, err: String(e2 && e2.message || e2) }; console.error(e2); }
+      pickBuilt(); renderLadder(); try { if (M && D) renderHeyMoon(); } catch (e3) { console.error(e3); }
+      mtLiveReport('ladder', { ok: true, brands: BUILT_ME.rows.length, paid: BUILT_ME.rows.reduce((a, r) => a + r.total, 0), churned: BUILT_ME.counts.dropped, trackerError: src.trackerError, unmatched: BUILT_ME.unmatchedChurn }); }
+    catch (e) { MT_HM_LIVE = { ok: false, err: String(e && e.message || e) }; try { if (M && D) renderHeyMoon(); } catch (e3) {} mtLiveReport('ladder', { ok: false, err: String(e && e.message || e) }); setLadderMsg('<b>Live data problem.</b> Could not load the receivables sheet (' + esc2(String(e && e.message || e)) + '). The ladder is not shown rather than shown stale. Open this page over the web (the published Google Sheets must be reachable from the browser).'); }
   }
   // kick off once the DOM is ready; independent of the main data build
   // Pack extraction hook (used at data-pack update time to write data/pack/ladder.json + ladder_milestones.json): the full ladder, uncut.
-  window.mtLadderExport = async () => {
-    const src = await fetchLadderSources(); const B = buildLadder(src.recvRows, src.trackerRows, null);
+  function pickBuilt() { BUILT = (mtHmMode() === 'live' && BUILT_LV && MT_HM_LIVE && MT_HM_LIVE.ok) ? BUILT_LV : BUILT_ME; }
+  window.mtLadderRerender = () => { if (!BUILT_ME) return; pickBuilt(); renderLadder(); };
+  window.mtLadderExport = async () => { const src = await fetchLadderSources(); return exportOf(src, buildLadder(src.recvRows, src.trackerRows, null)); };
+  function exportOf(src, B) {
     const get = colGetter(src.recvRows[0]); const ms = {};
     for (const r of src.recvRows.slice(1)) { const brand = String(get(r, 'Brand Name') || get(r, 'Client Name') || '').trim(); if (!brand) continue;
       if (String(get(r, 'Invoice Status') || '').trim() !== 'Paid') continue; const m = lMilestone(get(r, 'ROAS- Milestone', 'ROAS Milestone')); const pdt = lDate(get(r, 'Payment recepit date', 'Payment receipt date'));
@@ -2767,7 +2881,7 @@ function renderSegmentation() {
     const pad = n => String(n).padStart(2, '0');
     return { today: B.today.toISOString().slice(0, 10), months: B.months.map(m => m.y + '-' + pad(m.m)), trackerError: src.trackerError, unmatched: B.unmatchedChurn,
       rows: B.rows.map(r => [r.brand, r.level, r.since, r.churnMonth, r.status, r.dropped ? 1 : 0, r.grid.map(v => v == null ? '' : Math.round(v))]), milestones: ms };
-  };
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initLadder); else initLadder();
 })();
 

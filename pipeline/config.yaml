@@ -22,6 +22,9 @@ roas_status:                             # [§7] ladder brands
   exclude_from_new_model: ["Touche Prive"]   # V2 2026-11-17 (Kareem): Nov-25 pre-launch test — out of HeyMoon.ai brand counts, churn and unit economics from 2026; 2024-25 values stay frozen
   direct_l2: ["Izil"]                    # V2 2026-11-16: entered at L5 with a single campaign; counts as an L2+ customer (customer retention L2+)
   pilot_window_months: 3                 # V2 2026-11-30 (Kareem): pilot outcomes, L1 churn and conversion use pilots at least this many months old; the Control page flags a brand taking longer to scale
+live:                                    # V2 2026-12-09 (Kareem): HeyMoon.ai live mode from the ROAS ladder (CHANGES_V2.md "HeyMoon.ai live")
+  default_mode: live                     # HeyMoon.ai Summary and ROAS Ladder open on Live; Month-end = the data pack (switch remembered per browser)
+  provisional_until_day: 10              # a month just closed is labelled provisional until this day of the next month
 
 cac:                                     # V2 2026-11-17 (Kareem): source = live CAC sheet spend; brand count from the ladder
   brand_count: ladder_first_paid             # V2 2026-11-18 (Kareem): brands that have paid (first payment month), INCLUDING brands migrated from commission (migrations count as new clients); excluded brands (Touche Prive) out; refunded brands and Jetour count

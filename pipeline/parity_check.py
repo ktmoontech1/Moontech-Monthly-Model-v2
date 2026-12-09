@@ -10,7 +10,7 @@ async def main():
     b=await p.chromium.launch(); pg=await b.new_page(viewport={'width':1440,'height':1000}); errs=[]; pg.on('pageerror',lambda e: errs.append(str(e)))
     await pg.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
     await pg.goto(PREVIEW); await pg.wait_for_timeout(1500)
-    await pg.evaluate("([s,c])=>{localStorage.clear(); MT_CAC_SHEET={ok:true,spend:s,count:c}; state.period='TTM:'+M.latest_month; renderAll(); document.querySelector('#tabs button[data-page=heymoon]').click();}",[sp,ct]); await pg.wait_for_timeout(800)
+    await pg.evaluate("([s,c])=>{localStorage.clear(); localStorage.setItem('mm.hmMode','month-end'); MT_CAC_SHEET={ok:true,spend:s,count:c}; state.period='TTM:'+M.latest_month; renderAll(); document.querySelector('#tabs button[data-page=heymoon]').click();}",[sp,ct]); await pg.wait_for_timeout(800)
     per=await pg.evaluate("state.period"); print('HeyMoon default period:',per)
     hm=await pg.evaluate("document.querySelector('#page-heymoon').innerText"); inv=await pg.evaluate("document.querySelector('#page-investor').innerText")
     # raw figures from the shared model, for the investor quarter end, rendered on both pages

@@ -31,7 +31,8 @@ monthly data pack (uploaded)            live Google Sheets (read at run time)
             │
             ▼
   index.html (reads data.json; computes only presentation-level views: Investor set, ARPA at period end,
-             period picker, trend explorer; fetches the four live sheets, cut at the update date)
+             period picker, trend explorer; fetches the four live sheets, cut at the update date, except the
+             HeyMoon.ai Summary and ROAS Ladder in Live mode: last complete month, see CHANGES_V2.md "HeyMoon.ai live")
   preview.html = index.html with data.json inlined (python3 pipeline/bundle.py) — the file to share as a single page
 ```
 
