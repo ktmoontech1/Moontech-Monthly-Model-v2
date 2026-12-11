@@ -272,8 +272,9 @@ def build_dataset(E, ctl):
             for b in roas_group(j, g):
                 if not hm_k(b, k): continue           # excluded brands (Touche Prive) out of 2026 periods, as on the page
                 x = E.lad[b]['pay'][j]
-                Rr += x * cfg['arr']['roas_multiplier']; paid[b] = paid.get(b, 0.0) + x
-        return Rr, sum(1 for v in paid.values() if v >= THR)
+                Rr += x * cfg['arr']['roas_multiplier']; paid.setdefault(b, []).append(j)
+        # payer test (V2 2026-12-11, Kareem, option B): payments kept in the window (pack_loaders.kept_paid); ARR stays net of every refund
+        return Rr, sum(1 for b, js in paid.items() if pack_loaders.kept_paid(E.lad[b], js, k) >= THR)
     arpa = {g: [None] * NM for g in ['blended', 'blended_ex_ent', 'Enterprise', 'Growth', 'SME', 'ROAS'] + TIERS + LVL_GROUPS}
     arpa_n = {g: [None] * NM for g in arpa}
     for k in range(2, NM):
@@ -631,7 +632,9 @@ def build_dataset(E, ctl):
                          'paid_total': sum(v['pay']), 'paid_to_latest': sum(v['pay'][:L + 2]), 'tier': tier[b][L + 1] if b in tier else None,
                          'tier_monthly': tier[b][:NM] if b in tier else None, 'migrated': b in migrated_brands, 'hm_excluded': b in EXCL,
                          'last_paid': (lambda lp: mo(lp) if lp is not None else None)(max([k for k in range(L + 1) if v['pay'][k] > 0], default=None)),
-                         'monthly': v['pay'][:NM], 'status_monthly': E.rst[b][:NM]})
+                         'monthly': v['pay'][:NM], 'status_monthly': E.rst[b][:NM],
+                         # V2 2026-12-11: only for brands with a dated refund (payer test on payments kept, index.html mtKeptPaid)
+                         **({'paid_monthly': v['paid'][:NM], 'refund_events': [list(e) for e in v['refund_events']]} if v.get('refund_events') else {})})
     return {'series': S, 'periods': periods, 'annualised': ann, 'cohorts': {'roas': roas_cohorts, 'legacy': leg_cohorts},
             'merchants': merchants, 'roas_brands': roas_tbl, 'weights': E.w, 'creator_list': creator_list,
             'review': {'new_names': E.review, 'creator_id_flags': E.id_flags, 'r2_churned': [b for b in brands if E.lad[b]['churn'] is None and any(E.rst[b][k] == 'Churned' for k in range(NM))],
@@ -665,7 +668,8 @@ def v2_checks(ds):
     act = lambda k: sum(1 for b in hm if sinceK(b) <= k and not (churnK(b) is not None and churnK(b) <= k))
     ks = range(L - 2, L + 1)
     arr = sum(b['monthly'][k] or 0 for b in hm for k in ks) * 4
-    payers = sum(1 for b in hm if sum(b['monthly'][k] or 0 for k in ks) >= 250)   # ARPA: customers that paid >= $250 in the 3 months
+    kept = lambda b: pack_loaders.kept_paid({'pay': b['monthly'], 'paid': b.get('paid_monthly'), 'refund_events': b.get('refund_events')}, list(ks), L)
+    payers = sum(1 for b in hm if kept(b) >= 250)   # ARPA: payments kept in the 3 months >= $250 (option B, 11-Dec-26)
     qe = L if L % 3 == 2 else L - (L % 3) - 1
     q1 = range(qe - 2, qe + 1); q0 = range(qe - 5, qe - 2)
     base = sum(sum(b['monthly'][k] or 0 for k in q0) for b in hm if sum(b['monthly'][k] or 0 for k in q0) > 0)

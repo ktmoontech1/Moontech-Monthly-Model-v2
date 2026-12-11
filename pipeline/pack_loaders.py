@@ -72,8 +72,16 @@ def _ladder_rows():
                 if v in ('', None): continue
                 y, m = map(int, lab.split('-')); k = kidx(y, m)
                 if 0 <= k < NM: monthly[k] += float(v)
+            # V2 2026-12-11 (Kareem): dated refunds are negative revenue in the refund month (already in the grid); ladder.json "refunds"
+            # carries [refund month, amount, payment month] so the payer test can use payments kept (see kept_paid)
+            ev = []
+            for e in (L.get('refunds') or {}).get(brand, []):
+                try:
+                    rm, amt, pm = e[0], float(e[1] or 0), (e[2] if len(e) > 2 else '')
+                    ry, rmm = map(int, rm.split('-')); ev.append((kidx(*map(int, pm.split('-'))) if pm else None, kidx(ry, rmm), amt))
+                except Exception: pass
             out.append({'name': brand, 'since': since, 'level': ('L%d' % level) if level else 'CPL', 'churn_month': _churn_ym(churn) if dropped else None,
-                        'monthly': monthly, 'other_pricing': not level})
+                        'monthly': monthly, 'other_pricing': not level, 'refund_events': ev})
         return out, L.get('today')
     return [dict(b, other_pricing=bool(b.get('other_pricing'))) for b in hist()['roas_brands']], None
 
@@ -111,8 +119,17 @@ def load_ladder(kit, cfg):
         lm = level_monthly(b['name'])
         if lm is not None and lm[CUT] is not None and str(level).startswith('L'): level = 'L%d' % lm[CUT]   # level reached by the update date
         other = (bool(b.get('other_pricing')) or not lvl_re.match(str(level))) and b['name'] not in include
-        lad[b['name']] = {'since': kidx(y, m), 'pay': pay, 'churn': churn, 'level': level, 'other_pricing': other}
+        ev = [(pk, rk, a) for pk, rk, a in (b.get('refund_events') or []) if pk is not None and 0 <= pk <= CUT and 0 <= rk <= CUT]
+        paid = list(pay)
+        for pk, rk, a in ev: paid[rk] += a                             # payments before refunds (the grid is net of refunds in their month)
+        lad[b['name']] = {'since': kidx(y, m), 'pay': pay, 'churn': churn, 'level': level, 'other_pricing': other, 'paid': paid, 'refund_events': ev}
     return lad
+
+def kept_paid(v, ks, k):
+    """V2 2026-12-11 (Kareem, option B): payments made in months ks less refunds of those same payments known by month k.
+    A refund of an older payment does not cancel a new one; a payment refunded inside the window does not count. Same as index.html mtKeptPaid."""
+    paid = v.get('paid') or v['pay']
+    return sum(paid[j] for j in ks) - sum(a for pk, rk, a in (v.get('refund_events') or []) if pk in ks and rk <= k)
 
 def _roas_brand_names():
     rows, _ = _ladder_rows(); return [b['name'] for b in rows]
