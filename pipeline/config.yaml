@@ -21,6 +21,7 @@ roas_status:                             # [§7] ladder brands
   launch_month: 2025-11                  # first ROAS signing; "since launch" periods start here [§10.5]
   exclude_from_new_model: ["Touche Prive"]   # V2 2026-11-17 (Kareem): Nov-25 pre-launch test — out of HeyMoon.ai brand counts, churn and unit economics from 2026; 2024-25 values stay frozen
   direct_l2: ["Izil"]                    # V2 2026-11-16: entered at L5 with a single campaign; counts as an L2+ customer (customer retention L2+)
+  from_commission: ["Airalo"]            # V2 2026-12-11 (Kareem): Commission clients that became HeyMoon.ai brands after the locked history (DKNY, Izil are in history_base); their Commission revenue before the move stays in Commission
   pilot_window_months: 3                 # V2 2026-11-30 (Kareem): pilot outcomes, L1 churn and conversion use pilots at least this many months old; the Control page flags a brand taking longer to scale
 live:                                    # V2 2026-12-09 (Kareem): HeyMoon.ai live mode from the ROAS ladder (CHANGES_V2.md "HeyMoon.ai live")
   default_mode: live                     # HeyMoon.ai Summary and ROAS Ladder open on Live; Month-end = the data pack (switch remembered per browser)

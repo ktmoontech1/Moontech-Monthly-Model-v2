@@ -1,16 +1,17 @@
 {
   "_comment": "Finance control file. Edit here (or export from the dashboard Control page) and re-run build.py.",
-  "latest_month": "2026-10",
+  "latest_month": "2026-11",
   "ounass": {
     "merchant": "Ounass",
     "buffer_aed": 150000,
     "provisional_months": [
-      "2026-09",
-      "2026-10"
+      "2026-10",
+      "2026-11"
     ],
     "confirmed_months": [
       "2026-07",
-      "2026-08"
+      "2026-08",
+      "2026-09"
     ]
   },
   "capitalisation": {
@@ -19,10 +20,10 @@
     "2026": "Expensed"
   },
   "cash": {
-    "as_of": "31 Oct 2026",
-    "balance_usd": 208034,
+    "as_of": "30 Nov 2026",
+    "balance_usd": 107266,
     "secured_funding_usd": null,
-    "monthly_burn_usd": 38279,
-    "_note": "Investor page cash inputs (USD); not in any export. V2 2026-11-16: figures from Kareem (Investor Metrics v7.1); to be linked"
+    "monthly_burn_usd": 43960,
+    "_note": "Investor page cash inputs (USD); not in any export. 11-Dec-26: cash and burn at 30 Nov 2026 from Kareem; to be linked"
   }
 }

@@ -135,7 +135,11 @@ def _roas_brand_names():
     rows, _ = _ladder_rows(); return [b['name'] for b in rows]
 
 def _migrated_names():
-    return {b['name'] for b in hist()['roas_brands'] if b.get('migrated')}        # DKNY, Izil: commission clients that moved to ROAS
+    out = {b['name'] for b in hist()['roas_brands'] if b.get('migrated')}        # DKNY, Izil: commission clients that moved to ROAS
+    try:   # V2 2026-12-11 (Kareem): later moves listed in config.yaml roas_status.from_commission (Airalo, Nov-26)
+        import yaml; out |= set((yaml.safe_load(open(os.path.join(HERE, 'config.yaml'))).get('roas_status') or {}).get('from_commission') or [])
+    except Exception: pass
+    return out
 def _pure_roas_keys():
     mig = _migrated_names(); return {_key(n) for n in _roas_brand_names() if n not in mig}
 def _strip_tags(name):
