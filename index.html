@@ -828,6 +828,28 @@ ${row('ARRR', d.me.arr, d.lv.arr, v)}${row('ARPA', d.me.arpa, d.lv.arpa, v)}${ro
 ${d.rows.length ? `<div class="tblwrap" style="margin-top:10px"><table class="t dense"><thead><tr><th style="text-align:left">Brand</th><th style="text-align:left">What changed (to ${fmt.month(d.m)})</th></tr></thead><tbody>${d.rows.map(r => `<tr><td style="text-align:left;white-space:nowrap">${esc(r.n)}</td><td style="text-align:left;white-space:normal">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div>` : ''}
 <div class="note">The Investor page and data.json headline keep the month-end figures until the next data pack; the HeyMoon.ai pages in Live use the ladder. Refunds are netted in the original payment month until the receivables sheet has a refund date.</div></div>`;
 }
+// ---- push 3 (9-Dec-26, Kareem): headline.live for data.json (pipeline/snapshot.py --live; weekly GitHub Actions job). Same live calculation
+// as the HeyMoon.ai pages; the month-end headline is not touched. Rates are fractions. Brand names included (agreed 9-Dec-26).
+function mtHeadlineLive() {
+  const L0 = MT_HM_LIVE; if (!(L0 && L0.ok)) return null;
+  const r = (x, d = 4) => (x == null || isNaN(x) || !isFinite(x)) ? null : +(+x).toFixed(d);
+  const lastDay = m => { const [y, mm] = m.split('-').map(Number); return m + '-' + String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, '0'); };
+  const keep = localStorage.getItem('mm.hmMode'); LS('mm.hmMode', 'live');
+  try {
+    const x = mtHmLiveSummary(), d = mtLiveDiff();
+    const b = mtWithLive(() => { const I = computeInvestor(), H = hmModel(I), kF = mtFlowK(), a = H.at(kF), c = H.churnAt(L());
+      return { arpa: a.arpa, payN: a.payN, aps: a.aps, conv: c.conv, post: c.postAnn, l1left: c.pLeft, pilots: c.pilots, po: { scaled: c.pScaled, left: c.pLeft, l1_no_payment_since: c.pNoPay, l1_paying: c.pPaying, younger_pilots: c.young }, tts: c.ttsMed }; });
+    return {
+      ladder_read: L0.today, brands_to: L0.today, revenue_to: lastDay(L0.lastMonth), revenue_month: L0.lastMonth, provisional: L0.provisional,
+      provisional_until: L0.provisional ? L0.curMonth + '-' + String(mtLiveCfg().provisional_until_day).padStart(2, '0') : null, month_end_as_of: M.latest_month,
+      snapshot_at: new Date().toISOString(), basis: 'Calculated by index.html (mtBuildLive, hmModel) from the live ROAS ladder (receivables + tracker); flows to the last complete month, brands to the ladder date; CAC, LTV, LTV/CAC, payback, upgrade rate and NRR stay in headline (month-end). Not added to company or Commission figures.',
+      flows: { arrr_usd: r(x.arr, 0), arrr_3_months_earlier_usd: r(x.arr3, 0), revenue_month_usd: r(x.rev, 0), arpa_usd: r(b.arpa, 0), paying_brands_3m: b.payN, arrr_per_scaled_brand_usd: r(b.aps, 0), phase1_starts_month: x.startsF },
+      brands: { active_brands: x.active, scaled_brands: x.scaled, churn_all: r(x.churn), churned: x.ch, paid: x.paid, l1_churn: r(x.l1), l1_left: b.l1left, pilots_3m: b.pilots, churn_after_scaling_annual: r(b.post), conversion: r(b.conv), pilot_outcomes: b.po, time_to_scale_median_months: r(b.tts, 1) },
+      month_to_date: { month: L0.curMonth, revenue_usd: r(L0.cur.rev, 0), payers: L0.cur.payers.slice(), new_brands: L0.cur.newBrands.slice(), churned_brands: L0.cur.churns.slice() },
+      plan_pace: { starts_per_month_3m: r(x.st3, 1), starts_needed_per_month: r(x.need, 1) },
+      vs_month_end: d ? { month: d.m, arrr_month_end_usd: r(d.me.arr, 0), arrr_live_usd: r(d.lv.arr, 0), paying_month_end: d.me.payN, paying_live: d.lv.payN, brands_changed: d.rows.map(o => ({ brand: o.n, change: o.why })) } : null };
+  } finally { if (keep == null) { try { localStorage.removeItem('mm.hmMode'); } catch (e) {} } else LS('mm.hmMode', keep); }
+}
 // month-to-date line (current month: no growth, no trend point, no projection): payments, new brands and churns so far
 function mtMonthToDate() { const L0 = MT_HM_LIVE; if (!(L0 && L0.ok) || mtHmMode() !== 'live') return ''; const c = L0.cur;   // 9-Dec-26 (Kareem): always shown in Live, including "nothing paid so far"
   return `<div class="plan" style="border-left-color:var(--ink-3)"><b>${fmt.monthLong(L0.curMonth).split(' ')[0]} to date</b> (ladder read ${L0.today}): ${c.rev ? fmt.money(c.rev) + ' from ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid so far'}${c.newBrands.length ? ' · new: ' + c.newBrands.map(esc).join(', ') : ''}${c.churns.length ? ' · churned: ' + c.churns.map(esc).join(', ') : ''}. New brands and churns are already in the brand figures above; revenue counts once the month closes (no growth or trend point for a part month).</div>`; }

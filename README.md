@@ -60,6 +60,7 @@ Locked inputs that never change month to month:
    page with the live sheets, writes the headline figures to `data.json` → `headline` (what Mizan quotes; the Investor
    page reads its CAC inputs from it until the next build) and runs `bundle.py` → `preview.html`. Stops without writing
    if the CAC sheet does not load (retry, or `--cac-json` with a saved copy). The Control page warns if this step is missed.
+   **Weekly (bot, agreed 9-Dec-26):** `.github/workflows/hm-live-weekly.yml` runs `python3 pipeline/snapshot.py --live` every Monday 06:00 UTC (or Actions → Run workflow) and commits only data.json `headline.live` (HeyMoon.ai live figures from the ROAS ladder) with `preview.html` and `MANIFEST.sha256`. This is the one agreed exception to "push only when Kareem writes push". A monthly run of `snapshot.py` keeps `headline.live`.
 7. Cross-check before accepting: Revenue by Merchant values for every earlier month must equal the previous pack
    (any change is flagged); the Control page checklist must have no red item.
 8. Commit `data.json`, `index.html`, `preview.html`, `pipeline/`. GitHub Pages serves `index.html` from the repo root.

@@ -1,0 +1,51 @@
+# Weekly HeyMoon.ai live snapshot (9-Dec-26, Kareem; CHANGES_V2.md "HeyMoon.ai live", push 3).
+# Agreed exception to the "push only when Kareem writes push" rule: this bot commit may change only data.json headline.live
+# (plus preview.html and MANIFEST.sha256, which are rebuilt from it). snapshot.py --live refuses to write if anything else in
+# data.json would change. If the sheets are unreachable the run fails and nothing is committed (GitHub emails the repo owner).
+name: HeyMoon.ai live snapshot (weekly)
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: hm-live-weekly
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.* pyyaml
+          python -m playwright install --with-deps chromium
+      - name: Snapshot headline.live from the live ROAS ladder
+        run: python pipeline/snapshot.py --live --wait 120
+      - name: Manifest
+        run: find . -type f ! -path './.git/*' ! -name MANIFEST.sha256 | sort | xargs sha256sum > MANIFEST.sha256
+      - name: Commit (data.json headline.live, preview.html, MANIFEST.sha256 only)
+        run: |
+          git config user.name "moontech-live-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.json preview.html MANIFEST.sha256
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          others=$(git status --porcelain | grep -v -E '^(M|A)  (data.json|preview.html|MANIFEST.sha256)$' || true)
+          if [ -n "$others" ]; then echo "Unexpected changes: $others"; exit 1; fi
+          git commit -m "Weekly HeyMoon.ai live snapshot, headline.live only (bot; exception agreed by Kareem, 9-Dec)"
+          git push
+      - name: Rebuild GitHub Pages
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
