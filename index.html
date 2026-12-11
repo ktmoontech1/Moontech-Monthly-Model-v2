@@ -290,7 +290,7 @@ footer{border-top:1px solid var(--rule);padding:18px 0 40px;font-size:11.5px;col
     <div class="ctl" id="ctl-periodwrap"><label>Period</label><div class="seg" id="ctl-ptype"><button data-v="FY">Year</button><button data-v="Q">Quarter</button><button data-v="M">Month</button><button data-v="TTM">TTM</button><button data-v="C">Custom</button></div>
       <select class="sel" id="ctl-pyear" title="Year"></select><select class="sel" id="ctl-pval" title="Quarter / month"></select>
       <span id="ctl-pcustom"><select class="sel" id="ctl-pfrom" title="From"></select><span class="muted small"> to </span><select class="sel" id="ctl-pto" title="To"></select></span>
-      <select id="ctl-period" style="display:none"></select></div>
+      <select id="ctl-period" style="display:none"></select><span class="muted small" id="ctl-plive" style="display:none;margin-left:8px"></span></div>
     <div class="ctl" id="ctl-finwrap"><label>Detail</label><div class="seg" id="ctl-finview"><button data-v="pnl2026">2026 P&amp;L (live)</button><button data-v="annual" class="on">Annual</button><button data-v="monthly">Monthly</button></div></div>
     <div class="ctl" id="ctl-perfwrap"><label>Detail</label><div class="seg" id="ctl-perfview"><button data-v="trends" class="on">Trends</button><button data-v="actuals">Full grid</button></div></div>
     <div class="ctl"><label>Ounass buffer</label><div class="seg" id="ctl-buffer"><button data-v="on" class="on">On · held</button><button data-v="off">Off · added back</button></div></div>
@@ -506,6 +506,20 @@ function buildPeriodPicker() {
   if (type === 'Q') { const qs = Object.keys(P).filter(k => k.startsWith('Q:' + yr + '-')); vs.innerHTML = qs.map(k => `<option value="${k.slice(-2)}">${k.slice(-2)}${P[k].complete ? '' : ' (to ' + fmt.month(P[k].end) + ')'}</option>`).join(''); vs.value = pp.val && qs.includes('Q:' + yr + '-' + pp.val) ? pp.val : (qs.length ? qs[qs.length - 1].slice(-2) : ''); }
   if (type === 'M' || type === 'TTM') { const ms = S.months.filter(m => m.startsWith(yr) && (type === 'M' || P['TTM:' + m])); vs.innerHTML = ms.map(m => `<option value="${m}">${type === 'TTM' ? '12 months to ' : ''}${fmt.month(m)}</option>`).join(''); vs.value = pp.val && ms.includes(pp.val) ? pp.val : (ms.length ? ms[ms.length - 1] : ''); }
   if (type === 'C') { const fs = document.getElementById('ctl-pfrom'), ts = document.getElementById('ctl-pto'); const opts = S.months.map(m => `<option value="${m}">${fmt.month(m)}</option>`).join(''); fs.innerHTML = opts; ts.innerHTML = opts; fs.value = pp.from || S.months[Math.max(0, S.months.length - 6)]; ts.value = pp.to || L_; }
+  mtLivePickerLabels();
+}
+// 11-Dec-26 (Kareem): on the HeyMoon.ai Summary in Live, periods ending at the data-pack month run to the last complete month (mtLivePeriod);
+// the picker shows those live dates. Other pages keep the data-pack labels until the next data pack.
+function mtLivePickerLabels() {
+  const note = document.getElementById('ctl-plive'), on = state.page === 'heymoon' && typeof mtLiveOn === 'function' && mtLiveOn() && MT_HM_LIVE.lastMonth > M.latest_month;
+  if (note) note.style.display = on ? '' : 'none';
+  if (!on) return;
+  const L_ = M.latest_month, E = MT_HM_LIVE.lastMonth, e3 = fmt.month(E).slice(0, 3), tag = ' · live';
+  const fix = (sel, fn) => { const el = document.getElementById(sel); if (el) [...el.options].forEach(o => { const t = fn(o.value, o.textContent); if (t) o.textContent = t; }); };
+  fix('ctl-pyear', (v, t) => v === L_.slice(0, 4) && /YTD/.test(t) ? v + ' YTD (Jan–' + e3 + ')' + tag : null);
+  fix('ctl-pval', (v, t) => v === L_ ? (/^12 months/.test(t) ? '12 months to ' + fmt.month(E) + tag : fmt.month(E) + tag) : (P['Q:' + L_.slice(0, 4) + '-' + v] && P['Q:' + L_.slice(0, 4) + '-' + v].end === L_ ? v + ' (to ' + fmt.month(E) + ')' + tag : null));
+  fix('ctl-pto', (v) => v === L_ ? fmt.month(E) + tag : null);
+  if (note) note.textContent = 'HeyMoon.ai live: periods ending ' + fmt.month(L_) + ' run to ' + fmt.month(E) + '. Other pages stay at ' + fmt.month(L_) + ' until the data pack.';
 }
 function buildPeriodPickerFor(type, year) { const L_ = M.latest_month; const yr = year || L_.slice(0, 4); const fake = type === 'FY' ? (P['FY:' + yr] ? 'FY:' + yr : 'YTD:' + yr) : type === 'Q' ? 'Q:' + yr + '-Q9' : type === 'M' ? 'M:' + yr + '-99' : type === 'TTM' ? 'TTM:' + yr + '-99' : 'C:' + S.months[Math.max(0, S.months.length - 6)] + ':' + L_; const keep = state.period; state.period = fake; buildPeriodPicker(); state.period = keep; }
 function periodKeyFromPicker(type) {
@@ -567,6 +581,7 @@ function bindUI() {
 const PAGES = ['overview', 'kpis', 'investor', 'heymoon', 'commission', 'commclients', 'creators', 'financials', 'performance', 'segmentation', 'ladder', 'cac', 'control'];
 function showPage() {
   if (!PAGES.includes(state.page)) state.page = 'overview';
+  try { if (M) buildPeriodPicker(); } catch (e) { console.error(e); }
   // HeyMoon.ai page opens on the latest complete quarter (agreed 25 Nov 2026), once per visit and only if the period is still the default 12 months
   if (state.page === 'overview' && !state.ovDefaulted) { state.ovDefaulted = true; const L_ = M.latest_month, y = +L_.slice(0, 4), m = +L_.slice(5, 7), q = Math.floor(m / 3), key = q ? 'Q:' + y + '-Q' + q : 'Q:' + (y - 1) + '-Q4';
     if (state.period === 'TTM:' + L_ && ensurePeriod(key)) setPeriod(key); }   // management summary opens on the latest complete quarter (26 Nov, Kareem)
@@ -734,14 +749,17 @@ function mtBuildLive(exp) {
   if (lastM < M.latest_month) return { ok: false, err: 'the live ladder (' + today + ') is not later than the month-end model (' + M.latest_month + ')' };
   const months = RAW.base.series.months.slice(); while (months[months.length - 1] < curM) months.push(mtNextYm(months[months.length - 1]));   // to the current month: brand snapshots run to today
   const NM = months.length, me = {}; (RAW.base.roas_brands || []).forEach(b => { me[b.name] = b; });
-  const cur = { rev: 0, payers: [], newBrands: [], churns: [] }, brands = [];
+  const cur = { rev: 0, refund: 0, refunded: [], payers: [], newBrands: [], churns: [] }, brands = [], RF = exp.refunds || {};
   exp.rows.forEach(([name, level, since, churnLab, status, dropped, grid]) => {
     if (!since) return;
     const other = !level && !incl.includes(name), hm = !other && mtIsHM({ name, hm_excluded: false });
-    const monthly = Array(NM).fill(0); let curPay = 0;
+    const monthly = Array(NM).fill(0), paidM = Array(NM).fill(0); let curPay = 0;
     exp.months.forEach((m, i) => { const v = +grid[i] || 0; if (!v) return; const k = months.indexOf(m); if (k >= 0) monthly[k] += v; if (m === curM) curPay += v; });
     let ckM = dropped ? mtChurnYm(churnLab) : null; if (ckM && ckM <= since) ckM = mtNextYm(since);   // Since-month rule
-    if (hm) { if (curPay) { cur.rev += curPay; cur.payers.push(name); } if (since === curM) cur.newBrands.push(name); if (ckM === curM) cur.churns.push(name); }
+    const curRf = (RF[name] || []).filter(([m]) => m === curM).reduce((a, [, v]) => a + (+v || 0), 0);   // grid is net of refunds: split them back out
+    monthly.forEach((v, k) => { paidM[k] = v; }); (RF[name] || []).forEach(([m, v]) => { const k = months.indexOf(m); if (k >= 0) paidM[k] += (+v || 0); });   // payments before refunds
+    if (hm) { const gp = curPay + curRf; if (gp > 0.5) { cur.rev += gp; cur.payers.push(name); } if (curRf) { cur.refund += curRf; cur.refunded.push(name); }
+      if (since === curM) cur.newBrands.push(name); if (ckM === curM) cur.churns.push(name); }
     const sk = months.indexOf(since); if (sk < 0) return;
     const byk = {}; const ms = exp.milestones[name];
     (ms || []).forEach(([v, ymv]) => { const k = months.indexOf(ymv); if (k >= 0) byk[k] = Math.max(byk[k] || 0, +v || 0); });
@@ -749,10 +767,11 @@ function mtBuildLive(exp) {
     const ck = ckM && ckM <= curM ? months.indexOf(ckM) : null;   // churn recorded for a later month is not yet known
     const b0 = me[name] || {};
     brands.push({ name, since, level: level ? 'L' + (lm[NM - 1] || level) : 'CPL', other_pricing: other, migrated: !!b0.migrated, hm_excluded: (rs.exclude_from_new_model || []).includes(name),
-      tier: b0.tier || null, level_monthly: ms ? lm : null, monthly, status_monthly: mtRoasStatus(sk, monthly, ck, NR, NM), in_month_end: !!me[name] });
+      tier: b0.tier || null, level_monthly: ms ? lm : null, monthly, paid_monthly: paidM,
+      refund_events: (RF[name] || []).map(([m, v, pm]) => [months.indexOf(pm), months.indexOf(m), +v || 0]).filter(e => e[0] >= 0 && e[1] >= 0), status_monthly: mtRoasStatus(sk, monthly, ck, NR, NM), in_month_end: !!me[name] });
   });
   const d = +today.slice(8, 10), prov = d < mtLiveCfg().provisional_until_day;
-  return { ok: true, today, lastMonth: lastM, curMonth: curM, provisional: prov, months, brands, cur, trackerError: exp.trackerError || null };
+  return { ok: true, today, lastMonth: lastM, curMonth: curM, provisional: prov, months, brands, cur, trackerError: exp.trackerError || null, undatedRefunds: exp.undatedRefunds || [] };
 }
 // flow month: revenue, ARRR, ARPA and trends stop at the last complete month in live mode (the data-pack month otherwise)
 const mtFlowK = () => (MT_LV_ON && MT_HM_LIVE && MT_HM_LIVE.ok) ? mtMonthK(MT_HM_LIVE.lastMonth) : L();
@@ -773,7 +792,7 @@ function mtHmModeBar() {
   if (!document.getElementById('lvb-css')) { const st = document.createElement('style'); st.id = 'lvb-css'; st.textContent = '.lvbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}.lvb{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:10px;background:var(--paper-2);color:var(--ink-2)}.lvb.on{background:rgba(31,138,82,.12);color:#1F8A52}.lvb.prov{background:rgba(176,114,24,.12);color:#B07218}.lvb.warn{background:rgba(192,57,43,.1);color:#C0392B}'; document.head.appendChild(st); }
   return `<div class="lvbar"><div class="seg hm-mode">${btn('live', 'Live')}${btn('month-end', 'Month-end')}</div>${badge}</div>`;
 }
-function mtHmModeBind(root) { root.querySelectorAll('.hm-mode button').forEach(b => b.addEventListener('click', () => { LS('mm.hmMode', b.dataset.hm); [renderHeyMoon, renderOverview, renderKpis, renderControl].forEach(f => { try { f(); } catch (e) { console.error(e); } }); try { if (window.mtLadderRerender) window.mtLadderRerender(); } catch (e) { console.error(e); } })); }
+function mtHmModeBind(root) { root.querySelectorAll('.hm-mode button').forEach(b => b.addEventListener('click', () => { LS('mm.hmMode', b.dataset.hm); [renderHeyMoon, renderOverview, renderKpis, renderControl, buildPeriodPicker].forEach(f => { try { f(); } catch (e) { console.error(e); } }); try { if (window.mtLadderRerender) window.mtLadderRerender(); } catch (e) { console.error(e); } })); }
 // ---- push 2 (9-Dec-26, Kareem, option A): HeyMoon.ai live band on the Overview and KPIs, live vs month-end check on Control.
 // The band sits apart from the period figures: live HeyMoon.ai is never added to month-end Commission or company totals.
 function mtHmLiveSummary() {
@@ -790,7 +809,7 @@ function mtHmLiveBand(page) {
   const v = fmt.money, p = r => r == null || isNaN(r) ? '—' : Math.round(r * 100) + '%', g = (a, b) => (a != null && b) ? (a / b - 1 >= 0 ? '+' : '−') + Math.abs(Math.round((a / b - 1) * 100)) + '%' : '';
   const c = L0.cur, mon = fmt.monthLong(L0.curMonth).split(' ')[0], fm = fmt.month(x.flowM), day = mtTodayLab();
   const pace = x.need ? `<span>Plan pace: ${x.st3.toFixed(0)} Phase 1 starts a month (last 3 months) vs ${Math.round(x.need)} needed for ${(mtInv().path || {}).years ? mtInv().path.years[0] : 2027}</span>` : '';
-  const mtd = `<span>${mon} to date: ${c.rev ? v(c.rev) + ' from ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid'}${c.newBrands.length ? ', ' + c.newBrands.length + ' new' : ''}${c.churns.length ? ', ' + c.churns.length + ' churned' : ''}</span>`;
+  const mtd = `<span>${mon} to date: ${c.rev ? v(c.rev) + ' paid by ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid'}${c.refund ? ', refunds −' + v(c.refund) : ''}${c.newBrands.length ? ', ' + c.newBrands.length + ' new' : ''}${c.churns.length ? ', ' + c.churns.length + ' churned' : ''}</span>`;
   return `<div class="cd" style="margin-top:10px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;border-left:3px solid #1F8A52">
 <b>HeyMoon.ai live</b><span class="sm">revenue to ${(() => { const [y, m] = x.flowM.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate() + ' ' + fmt.month(x.flowM).slice(0, 3); })()}${L0.provisional ? ' (provisional until ' + mtLiveCfg().provisional_until_day + ' ' + mon.slice(0, 3) + ')' : ''} · brands to ${day} · not added to the company or Commission figures${page === 'kpis' ? '' : ' below'}</span>
 <span>ARRR <b>${v(x.arr)}</b> ${g(x.arr, x.arr3)} vs ${fmt.month(S.months[x.kF - 3] || '')} (month-end ${fmt.month(x.meM)}: ${v(x.meArr)})</span><span>${fm} revenue ${v(x.rev)}</span><span>${x.startsF} Phase 1 starts in ${fm}</span>
@@ -813,7 +832,7 @@ function mtLiveDiff() {
       if (a.since !== b.since) why.push('first paid ' + fmt.month(a.since) + ' → ' + fmt.month(b.since));
       const ckA = I.churnK(a), ckB = I.churnK(b), cA = ckA >= 0 && ckA <= k ? S.months[ckA] : null, cB = ckB >= 0 && ckB <= k ? S.months[ckB] : null;
       if (cA !== cB) why.push('churn ' + (cA ? fmt.month(cA) : 'none') + ' → ' + (cB ? fmt.month(cB) : 'none'));
-      for (let j = 0; j <= k; j++) { const x = Math.round(a.monthly[j] || 0), y = Math.round(b.monthly[j] || 0); if (x !== y) why.push(fmt.month(S.months[j]) + ' ' + fmt.moneyFull(x) + ' → ' + fmt.moneyFull(y) + (y < x ? ' (refund netted or payment removed)' : ' (payment added)')); }
+      for (let j = 0; j <= k; j++) { const x = Math.round(a.monthly[j] || 0), y = Math.round(b.monthly[j] || 0); if (x !== y) why.push(fmt.month(S.months[j]) + ' ' + fmt.moneyFull(x) + ' → ' + fmt.moneyFull(y) + (y < x ? ' (refund in this month, or payment removed)' : ' (payment added, or refund moved to its refund month)')); }
       const lA = (a.level_monthly || [])[k], lB = (b.level_monthly || [])[k]; if ((lA || 0) !== (lB || 0)) why.push('level ' + (lA ? 'L' + lA : '—') + ' → ' + (lB ? 'L' + lB : '—'));
       if (why.length) rows.push({ n, why: why.join('; ') }); });
     return { m: Lme, me: meA, lv: lvA, meC: { rate: meC.rate, ch: meC.ch, paid: meC.paid }, lvC: { rate: lvC.rate, ch: lvC.ch, paid: lvC.paid }, rows }; }); }
@@ -826,7 +845,7 @@ function mtLiveDiffCard() {
 <div class="tblwrap"><table class="t dense"><thead><tr><th style="text-align:left">${fmt.month(d.m)}</th><th>Month-end (data pack)</th><th>Live ladder</th><th></th></tr></thead><tbody>
 ${row('ARRR', d.me.arr, d.lv.arr, v)}${row('ARPA', d.me.arpa, d.lv.arpa, v)}${row('Paying brands (3 months)', d.me.payN, d.lv.payN, n)}${row('Active brands', d.me.active, d.lv.active, n)}${row('Scaled brands', d.me.scaled, d.lv.scaled, n)}${row('Churn (cumulative)', d.meC.rate, d.lvC.rate, p)}</tbody></table></div>
 ${d.rows.length ? `<div class="tblwrap" style="margin-top:10px"><table class="t dense"><thead><tr><th style="text-align:left">Brand</th><th style="text-align:left">What changed (to ${fmt.month(d.m)})</th></tr></thead><tbody>${d.rows.map(r => `<tr><td style="text-align:left;white-space:nowrap">${esc(r.n)}</td><td style="text-align:left;white-space:normal">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-<div class="note">The Investor page and data.json headline keep the month-end figures until the next data pack; the HeyMoon.ai pages in Live use the ladder. Refunds are netted in the original payment month until the receivables sheet has a refund date.</div></div>`;
+<div class="note">The Investor page and data.json headline keep the month-end figures until the next data pack; the HeyMoon.ai pages in Live use the ladder. Refunds are negative revenue in their refund month (receivables "Refund Date"); a refund without a date is netted in its payment month.${L0.undatedRefunds && L0.undatedRefunds.length ? ' <b>Refunds without a date: ' + L0.undatedRefunds.map(esc).join(', ') + '.</b>' : ''}</div></div>`;
 }
 // ---- push 3 (9-Dec-26, Kareem): headline.live for data.json (pipeline/snapshot.py --live; weekly GitHub Actions job). Same live calculation
 // as the HeyMoon.ai pages; the month-end headline is not touched. Rates are fractions. Brand names included (agreed 9-Dec-26).
@@ -845,14 +864,14 @@ function mtHeadlineLive() {
       snapshot_at: new Date().toISOString(), basis: 'Calculated by index.html (mtBuildLive, hmModel) from the live ROAS ladder (receivables + tracker); flows to the last complete month, brands to the ladder date; CAC, LTV, LTV/CAC, payback, upgrade rate and NRR stay in headline (month-end). Not added to company or Commission figures.',
       flows: { arrr_usd: r(x.arr, 0), arrr_3_months_earlier_usd: r(x.arr3, 0), revenue_month_usd: r(x.rev, 0), arpa_usd: r(b.arpa, 0), paying_brands_3m: b.payN, arrr_per_scaled_brand_usd: r(b.aps, 0), phase1_starts_month: x.startsF },
       brands: { active_brands: x.active, scaled_brands: x.scaled, churn_all: r(x.churn), churned: x.ch, paid: x.paid, l1_churn: r(x.l1), l1_left: b.l1left, pilots_3m: b.pilots, churn_after_scaling_annual: r(b.post), conversion: r(b.conv), pilot_outcomes: b.po, time_to_scale_median_months: r(b.tts, 1) },
-      month_to_date: { month: L0.curMonth, revenue_usd: r(L0.cur.rev, 0), payers: L0.cur.payers.slice(), new_brands: L0.cur.newBrands.slice(), churned_brands: L0.cur.churns.slice() },
+      month_to_date: { month: L0.curMonth, revenue_usd: r(L0.cur.rev, 0), refunds_usd: r(L0.cur.refund, 0), refunded_brands: L0.cur.refunded.slice(), payers: L0.cur.payers.slice(), new_brands: L0.cur.newBrands.slice(), churned_brands: L0.cur.churns.slice() },
       plan_pace: { starts_per_month_3m: r(x.st3, 1), starts_needed_per_month: r(x.need, 1) },
       vs_month_end: d ? { month: d.m, arrr_month_end_usd: r(d.me.arr, 0), arrr_live_usd: r(d.lv.arr, 0), paying_month_end: d.me.payN, paying_live: d.lv.payN, brands_changed: d.rows.map(o => ({ brand: o.n, change: o.why })) } : null };
   } finally { if (keep == null) { try { localStorage.removeItem('mm.hmMode'); } catch (e) {} } else LS('mm.hmMode', keep); }
 }
 // month-to-date line (current month: no growth, no trend point, no projection): payments, new brands and churns so far
 function mtMonthToDate() { const L0 = MT_HM_LIVE; if (!(L0 && L0.ok) || mtHmMode() !== 'live') return ''; const c = L0.cur;   // 9-Dec-26 (Kareem): always shown in Live, including "nothing paid so far"
-  return `<div class="plan" style="border-left-color:var(--ink-3)"><b>${fmt.monthLong(L0.curMonth).split(' ')[0]} to date</b> (ladder read ${L0.today}): ${c.rev ? fmt.money(c.rev) + ' from ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid so far'}${c.newBrands.length ? ' · new: ' + c.newBrands.map(esc).join(', ') : ''}${c.churns.length ? ' · churned: ' + c.churns.map(esc).join(', ') : ''}. New brands and churns are already in the brand figures above; revenue counts once the month closes (no growth or trend point for a part month).</div>`; }
+  return `<div class="plan" style="border-left-color:var(--ink-3)"><b>${fmt.monthLong(L0.curMonth).split(' ')[0]} to date</b> (ladder read ${L0.today}): ${c.rev ? fmt.money(c.rev) + ' paid by ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid so far'}${c.refund ? ' · refunds −' + fmt.money(c.refund) + ' (' + c.refunded.map(esc).join(', ') + ')' : ''}${c.newBrands.length ? ' · new: ' + c.newBrands.map(esc).join(', ') : ''}${c.churns.length ? ' · churned: ' + c.churns.map(esc).join(', ') : ''}. New brands and churns are already in the brand figures above; revenue counts once the month closes (no growth or trend point for a part month).</div>`; }
 function mtCacStatus() {
   if (!S) return null; const Lk = S.months.length - 1, launchK = Math.max(0, mtMonthK(mtRS().launch_month || '2025-11'));
   const ms = []; for (let k = launchK; k <= Lk; k++) ms.push(S.months[k]);
@@ -875,7 +894,8 @@ function mtGaps() { const c = mtCacStatus(), g = [];
   else g.push({ level: 'bad', title: 'Cash and burn', detail: 'Not in control.json: the Investor page shows n/a.' });
   const prov = (M.control.ounass.provisional_months || []).filter(m => !state.confirmed.has(m));
   { const L0 = MT_HM_LIVE; if (L0 && L0.ok && L0.provisional) g.push({ level: 'warn', title: 'HeyMoon.ai ' + fmt.month(L0.lastMonth) + ' provisional', detail: fmt.month(L0.lastMonth) + ' has closed in the live ladder: HeyMoon.ai live figures for it are provisional until ' + mtLiveCfg().provisional_until_day + ' ' + fmt.month(L0.curMonth).slice(0, 3) + ' (late invoices and refunds). The next data pack moves the model from ' + fmt.month(M.latest_month) + '.' });
-    else if (L0 && L0.ok && L0.lastMonth > M.latest_month) g.push({ level: 'warn', title: 'Data pack behind the live ladder', detail: fmt.month(L0.lastMonth) + ' has closed in the ladder; the model (Investor page, company totals, headline) is at ' + fmt.month(M.latest_month) + ' until the next data pack.' }); }
+    if (L0 && L0.ok && L0.undatedRefunds && L0.undatedRefunds.length) g.push({ level: 'warn', title: 'Refund without a date', detail: L0.undatedRefunds.join(', ') + ': receivables has a refund amount but no Refund Date, so it is netted in the payment month. Add the date to move it to the refund month.' });
+    if (L0 && L0.ok && L0.provisional) {} else if (L0 && L0.ok && L0.lastMonth > M.latest_month) g.push({ level: 'warn', title: 'Data pack behind the live ladder', detail: fmt.month(L0.lastMonth) + ' has closed in the ladder; the model (Investor page, company totals, headline) is at ' + fmt.month(M.latest_month) + ' until the next data pack.' }); }
   if (prov.length) g.push({ level: 'warn', title: 'Ounass provisional · ' + prov.map(fmt.month).join(', '), detail: 'Investor figures add the AED ' + fmt.int(M.control.ounass.buffer_aed) + ' buffer back on these months until the final extract confirms them.' });
   return g; }
 function mtChecks() { return (M.checks || []).map(c => Object.assign({ src: /^V/.test(c.id) ? 'v2' : 'engine' }, c)); }
@@ -1030,6 +1050,8 @@ function computeInvestor() {
    ARPA = ARR ÷ customers that paid at least $250 in the same 3 months as the ARR. Blended ARR includes unallocated commission.
    HeyMoon.ai: ARR = last 3 months × 4, active brands per month (first payment to churn / refund month). Tiers use the brand's current tier. */
 function mtTierOf(b, cacSL) { if (b.tier && ['Small', 'Medium', 'Large'].includes(b.tier)) return b.tier; if (!cacSL) return null; const x = (b.paid_to_latest || 0) * 0.5 / cacSL; return x < 1 ? 'Small' : x < 2 ? 'Medium' : 'Large'; }
+function mtKeptPaid(b, ks, k) { if (!b.paid_monthly) return ks.reduce((x, j) => x + (b.monthly[j] || 0), 0);
+  const g = ks.reduce((x, j) => x + (b.paid_monthly[j] || 0), 0), r = (b.refund_events || []).filter(([pk, rk]) => ks.includes(pk) && rk <= k).reduce((x, e) => x + e[2], 0); return g - r; }
 function arpaAt(k, cacSL) {   // ARPA = ARR ÷ customers that paid >= arpa.min_paid_3m_usd in the same 3 months (locked with Kareem 18 Nov 2026), both businesses
   const m = S.months[k]; const Mo = P['M:' + m]; if (k < 0 || !m || (!Mo && !MT_LV_ON)) return null;   // live mode: months after the data pack have HeyMoon.ai figures only
   const ks = [k - 2, k - 1, k].filter(j => j >= 0), THR = ((M.config || {}).arpa || {}).min_paid_3m_usd || 250;
@@ -1041,8 +1063,11 @@ function arpaAt(k, cacSL) {   // ARPA = ARR ÷ customers that paid >= arpa.min_p
   LEG_SEGS.forEach(sg => put(sg, segArr(sg), segN(sg)));
   put('legacy', S.arr_legacy ? S.arr_legacy[k] : null, legN);
   const nm = mtHM();
-  const grp = pred => { const mem = nm.filter(pred); const pays = mem.map(b => ks.reduce((x, j) => x + (b.monthly[j] || 0), 0));
-    return [sum(pays) * 4, pays.filter(v => v >= THR).length]; };
+  // payer test (11-Dec-26, Kareem, option B): paying = payments made in the 3 months, less refunds of those same payments (known by k), reach THR.
+  // A refund of an older payment no longer cancels a new one (Alma Home Nov-26); a payment refunded in the window still does not count.
+  // ARRR stays net of every refund. Month-end brands carry no paid_monthly (refunds netted in the data pack), so month-end figures are unchanged.
+  const grp = pred => { const mem = nm.filter(pred); const pays = mem.map(b => ks.reduce((x, j) => x + (b.monthly[j] || 0), 0)), gp = mem.map(b => mtKeptPaid(b, ks, k));
+    return [sum(pays) * 4, gp.filter(v => v >= THR).length]; };
   const [hmArr, hmN] = grp(() => true); put('ROAS', hmArr, hmN);
   TIERS.forEach(t => { const [a2, n2] = grp(b => mtTierOf(b, cacSL) === t); put(t, a2, n2); });
   put('blended', S.arr_blended ? S.arr_blended[k] : null, legN + hmN);
@@ -1084,6 +1109,7 @@ function hmModel(I) {
   const isScaled = (br, k) => DIRECT.includes(br.name) || lvl(br, k) >= 2;            // reached ROAS level 2+, or direct entry
   const live = (br, k) => sinceK(br) >= 0 && sinceK(br) <= k && !(churnK(br) >= 0 && churnK(br) <= k);
   const paid3 = (br, k) => sum([k - 2, k - 1, k].filter(j => j >= 0).map(j => br.monthly[j] || 0));
+  const paidG3 = (br, k) => mtKeptPaid(br, [k - 2, k - 1, k].filter(j => j >= 0), k);   // payer test, option B
   const paidTo = (br, k) => sum((br.monthly || []).slice(0, k + 1));
   const w3 = k => win(Math.max(0, k - 2), k);
   // upgrade rate over a window: brands active in it that moved up 1+ level; a brand starting in the window starts at its entry level
@@ -1099,7 +1125,7 @@ function hmModel(I) {
     const ltv = (arpa != null && churn) ? arpa * NM_MARGIN / churn : null;
     const newQ = nm.filter(br => ks.includes(sinceK(br))).length, newQc = mtCacCount(mOf(ks)), spQ = mtSheetSpend(mOf(ks));
     const L2 = nm.filter(br => sinceK(br) >= 0 && sinceK(br) <= k && isScaled(br, k)), L2ch = L2.filter(br => churnK(br) >= 0 && churnK(br) <= k);
-    const scLive = nm.filter(br => live(br, k) && isScaled(br, k)), scPay = scLive.map(br => paid3(br, k)), spN = scPay.filter(v => v >= THR).length;
+    const scLive = nm.filter(br => live(br, k) && isScaled(br, k)), scPay = scLive.map(br => paid3(br, k)), spN = scLive.map(br => paidG3(br, k)).filter(v => v >= THR).length;
     const p1 = nm.filter(br => !isDirect(br) && sinceK(br) >= 0 && sinceK(br) <= k), p1Sc = p1.filter(br => isScaled(br, k));
     const p1Lost = p1.filter(br => !isScaled(br, k) && churnK(br) >= 0 && churnK(br) <= k), pool = p1.filter(br => sinceK(br) <= k - 2);
     const u = upgradeN(ks[0], k);
@@ -2818,7 +2844,7 @@ function renderSegmentation() {
     const months = gridMonths(today);
     const gridStartDate = new Date(Date.UTC(GRID_START.y, GRID_START.m - 1, 1));
     const elapsed = Math.round((today - gridStartDate) / 86400000 / 30);
-    const brands = new Map(), allRecvKeys = new Set();
+    const brands = new Map(), allRecvKeys = new Set(), undatedRefunds = [];
     for (const r of recvRows.slice(1)) {
       const brand = String(get(r, 'Brand Name') || get(r, 'Client Name') || '').trim(); if (!brand) continue;
       allRecvKeys.add(brandKey(brand));
@@ -2829,9 +2855,14 @@ function renderSegmentation() {
       const refund = lMoney(get(r, 'Refunds VAT Exclusive', 'Refunds')) || 0;
       let gross = usd != null ? usd : (aed != null ? aed / AED_PER_USD : 0);
       if (/included/i.test(vat)) gross = gross / (1 + VAT_RATE);
-      const net = Math.max(0, gross - refund);
       if (cutKey != null) { const d = pdt || idate; if (d && ym(d) > cutKey) continue; }   // nothing after the update date
-      if (!brands.has(brand)) brands.set(brand, []); brands.get(brand).push({ status, ms, idate, pdt, net });
+      // refunds (11-Dec-26, Haseeb's rule agreed by Kareem): a dated refund is negative revenue in the refund month and the payment
+      // counts in full in its own month; a refund without a date is still netted in the payment month (flagged on Control)
+      let rdt = refund > 0 ? lDate(get(r, 'Refund Date', 'Refund date')) : null;
+      if (rdt && ((cutKey != null && ym(rdt) > cutKey) || rdt > today)) rdt = 'later';   // refunded after the cut: not yet known
+      const pay = rdt ? gross : Math.max(0, gross - refund), rf = (rdt && rdt !== 'later') ? refund : 0, net = pay - rf;
+      if (refund > 0 && !rdt && String(status).trim() === 'Paid') undatedRefunds.push(brand);
+      if (!brands.has(brand)) brands.set(brand, []); brands.get(brand).push({ status, ms, idate, pdt, net, pay, rf, rdt: rdt === 'later' ? null : rdt });
     }
     const { churned, onHold } = parseTracker(trackerRows);
     if (cutKey != null) for (const [k, c] of [...churned]) { if (c.month && c.month.key != null && c.month.key > cutKey) churned.delete(k); }   // churn after the update date is not yet known
@@ -2852,11 +2883,14 @@ function renderSegmentation() {
       else if (!hasMs) { arpa = totalToDate; basis = 'Spend to date (CPL)'; }
       else if (level <= 2) { arpa = totalToDate; basis = 'ROAS spend to date'; }
       else { const latest = roas.filter(i => i.pdt).sort((a, b) => b.pdt - a.pdt)[0] || roas[roas.length - 1]; arpa = latest.net * 12; basis = 'Latest paid × 12'; }
-      const grid = months.map(mm => { const s = paid.filter(i => i.pdt && i.pdt.getUTCFullYear() === mm.y && i.pdt.getUTCMonth() + 1 === mm.m).reduce((a, i) => a + i.net, 0); return s > 0 ? s : null; });
+      const inM = (d, mm) => d && d.getUTCFullYear() === mm.y && d.getUTCMonth() + 1 === mm.m;
+      const ymS = d => d ? d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') : '';
+      const refunds = paid.filter(i => i.rf && i.rdt).map(i => [ymS(i.rdt), i.rf, ymS(i.pdt)]);   // [refund month, amount, payment month]
+      const grid = months.map(mm => { const s = paid.filter(i => inM(i.pdt, mm)).reduce((a, i) => a + i.pay, 0) - paid.filter(i => i.rf && inM(i.rdt, mm)).reduce((a, i) => a + i.rf, 0); return Math.abs(s) > 0.005 ? s : null; });
       const firstPayAt = k => { const p = roas.filter(i => i.ms === k && i.pdt).map(i => i.pdt).sort((a, b) => a - b); return p[0] || null; };
       const step = (a, b) => { const pa = firstPayAt(a), pb = firstPayAt(b); if (!pa || !pb) return null; return Math.max(0, Math.round((pb - pa) / 86400000 / 30)); };
       const ramp = [step(1, 2), step(2, 3), step(3, 4)];
-      let lastPos = 0; grid.forEach((v, i) => { if (v) lastPos = i + 1; }); const G = lastPos ? elapsed - lastPos + 1 : 999;
+      let lastPos = 0; grid.forEach((v, i) => { if (v > 0) lastPos = i + 1; }); const G = lastPos ? elapsed - lastPos + 1 : 999;
       let status;
       if (dropped) status = 'Churned';
       else if (moActive <= 1) status = 'Too early';
@@ -2867,13 +2901,13 @@ function renderSegmentation() {
       else if (moAtLevel <= level - 2 && level < 5) status = 'Scaling';
       else if (arpa >= ACTIVE_ARPA_GATE) status = 'Active';
       else status = 'Low spend';
-      rowsOut.push({ brand, level, moActive, ramp, grid, total: totalToDate, arpa, basis, status, dropped, onHold: onHold.has(key),
+      rowsOut.push({ brand, level, moActive, ramp, grid, refunds, total: totalToDate, arpa, basis, status, dropped, onHold: onHold.has(key),
         churnMonth: isChurn ? (churned.get(key).month ? churned.get(key).month.label : '') : '',
         since: firstPay ? firstPay.getUTCFullYear() + '-' + String(firstPay.getUTCMonth() + 1).padStart(2, '0') : '' });
     }
     const unmatchedChurn = []; for (const [k, c] of churned) { if (!allRecvKeys.has(k)) unmatchedChurn.push(c.name); }
     const fleetARPA = rowsOut.length ? rowsOut.reduce((a, r) => a + r.arpa, 0) / rowsOut.length : 0;
-    return { rows: rowsOut, months, today, fleetARPA, unmatchedChurn, counts: { brands: rowsOut.length, dropped: rowsOut.filter(r => r.dropped).length, churnedInTracker: churned.size } };
+    return { rows: rowsOut, months, today, fleetARPA, unmatchedChurn, undatedRefunds: [...new Set(undatedRefunds)], counts: { brands: rowsOut.length, dropped: rowsOut.filter(r => r.dropped).length, churnedInTracker: churned.size } };
   }
   async function fetchLadderSources() {
     const [rv, tr] = await Promise.allSettled([fetch(LADDER_SOURCES.receivables), fetch(LADDER_SOURCES.tracker)]);
@@ -2944,7 +2978,7 @@ function renderSegmentation() {
       // live mode (9-Dec-26): the uncut ladder feeds the HeyMoon.ai Summary; the month-end cut keeps feeding the Control page checks
       try { BUILT_LV = buildLadder(src.recvRows, src.trackerRows, null); BUILT_LV.trackerError = src.trackerError; MT_HM_LIVE = mtBuildLive(exportOf(src, BUILT_LV)); }
       catch (e2) { BUILT_LV = null; MT_HM_LIVE = { ok: false, err: String(e2 && e2.message || e2) }; console.error(e2); }
-      pickBuilt(); renderLadder(); [renderHeyMoon, renderOverview, renderKpis].forEach(f => { try { if (M && D) f(); } catch (e3) { console.error(e3); } });
+      pickBuilt(); renderLadder(); [renderHeyMoon, renderOverview, renderKpis, buildPeriodPicker].forEach(f => { try { if (M && D) f(); } catch (e3) { console.error(e3); } });
       mtLiveReport('ladder', { ok: true, brands: BUILT_ME.rows.length, paid: BUILT_ME.rows.reduce((a, r) => a + r.total, 0), churned: BUILT_ME.counts.dropped, trackerError: src.trackerError, unmatched: BUILT_ME.unmatchedChurn }); }
     catch (e) { MT_HM_LIVE = { ok: false, err: String(e && e.message || e) }; [renderHeyMoon, renderOverview, renderKpis].forEach(f => { try { if (M && D) f(); } catch (e3) {} }); mtLiveReport('ladder', { ok: false, err: String(e && e.message || e) }); setLadderMsg('<b>Live data problem.</b> Could not load the receivables sheet (' + esc2(String(e && e.message || e)) + '). The ladder is not shown rather than shown stale. Open this page over the web (the published Google Sheets must be reachable from the browser).'); }
   }
@@ -2960,7 +2994,8 @@ function renderSegmentation() {
       if (m == null || !pdt) continue; (ms[brand] = ms[brand] || []).push([m, pdt.getUTCFullYear() + '-' + String(pdt.getUTCMonth() + 1).padStart(2, '0')]); }
     const pad = n => String(n).padStart(2, '0');
     return { today: B.today.toISOString().slice(0, 10), months: B.months.map(m => m.y + '-' + pad(m.m)), trackerError: src.trackerError, unmatched: B.unmatchedChurn,
-      rows: B.rows.map(r => [r.brand, r.level, r.since, r.churnMonth, r.status, r.dropped ? 1 : 0, r.grid.map(v => v == null ? '' : Math.round(v))]), milestones: ms };
+      rows: B.rows.map(r => [r.brand, r.level, r.since, r.churnMonth, r.status, r.dropped ? 1 : 0, r.grid.map(v => v == null ? '' : Math.round(v))]), milestones: ms,
+      refunds: Object.fromEntries(B.rows.filter(r => r.refunds && r.refunds.length).map(r => [r.brand, r.refunds.map(([m, v, pm]) => [m, Math.round(v), pm])])), undatedRefunds: B.undatedRefunds || [] };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initLadder); else initLadder();
 })();
