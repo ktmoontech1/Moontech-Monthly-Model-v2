@@ -889,7 +889,8 @@ function mtGaps() { const c = mtCacStatus(), g = [];
       if (ch.length) g.push({ level: 'warn', title: 'CAC sheet changed since the snapshot', detail: ch.map(fmt.month).join(', ') + ': the Investor page and data.json keep the snapshot figures (taken ' + h.snapshot_at.slice(0, 10) + ') until the next build.' }); } }
   if (c) { if (c.state === 'loading') g.push({ level: 'warn', title: 'CAC sheet', detail: 'Loading the live CAC sheet (source of truth for acquisition spend).' });
     else if (c.state === 'down') g.push({ level: 'bad', title: 'CAC sheet unreachable', detail: 'CAC, LTV/CAC and payback show — until the sheet loads (' + (c.err || 'error') + ').' });
-    else { if (c.missing.length) g.push({ level: 'bad', title: 'Acquisition spend missing in the CAC sheet', detail: c.missing.map(fmt.month).join(', ') + ': CAC needs every month from launch (' + fmt.month(c.ms[0]) + ') to the update month. CAC, LTV/CAC and payback show —.' });
+    else { if ((MT_CAC_SHEET.carried || []).length) g.push({ level: 'warn', title: 'CAC spend placeholder', detail: MT_CAC_SHEET.carried.map(o => fmt.month(o.m) + ' = ' + fmt.month(o.src)).join(', ') + ' merchant and creator spend and new creators (config.yaml cac.carry_forward) until the CAC sheet has the month. CAC, LTV/CAC and payback include it.' });
+      if (c.missing.length) g.push({ level: 'bad', title: 'Acquisition spend missing in the CAC sheet', detail: c.missing.map(fmt.month).join(', ') + ': CAC needs every month from launch (' + fmt.month(c.ms[0]) + ') to the update month. CAC, LTV/CAC and payback show —.' });
       if (c.diffs.length) g.push({ level: 'warn', title: 'CAC sheet brand count differs from the dashboard', detail: 'Sheet "New Clients" vs HeyMoon.ai brands first paid (excl. migrated from commission): ' + c.diffs.map(d => fmt.month(d.m) + ' ' + (d.sheet == null ? '—' : fmt.int(d.sheet)) + ' vs ' + d.ours).join(' · ') + '. Since launch: sheet ' + (c.sheet == null ? '—' : fmt.int(c.sheet)) + ' vs dashboard ' + c.ours + '. CAC uses the dashboard count. To discuss with Haseeb.' }); } }
   const cash = (M.control || {}).cash || {};
   if (cash.balance_usd != null) g.push({ level: 'warn', title: 'Cash and burn', detail: 'Cash ' + fmt.moneyFull(cash.balance_usd) + ' and burn ' + fmt.moneyFull(cash.monthly_burn_usd) + '/month as at ' + (cash.as_of || '—') + ', entered in control.json until linked.' });
@@ -3183,11 +3184,14 @@ function renderSegmentation() {
       renderCac();
       // publish live blended merchant CAC (current year YTD) for LTV:CAC on KPIs / Investor / Segmentation
       try { const sp = {}, ct = {}, csp = {}, cct = {}; PARSED.months.forEach((mm, i) => { const key = mm.y + '-' + String(mm.m).padStart(2, '0'); sp[key] = PARSED.merchant.costUSD[i]; ct[key] = PARSED.merchant.count[i]; csp[key] = PARSED.creator.costUSD[i]; cct[key] = PARSED.creator.count[i]; });
-        MT_CAC_SHEET = { ok: true, spend: sp, count: ct, creatorSpend: csp, creatorCount: cct }; } catch (e) { MT_CAC_SHEET = { ok: false, err: String(e && e.message || e) }; }
+        // 14-Dec-26 (Kareem): placeholder until the sheet has the month: config cac.carry_forward {'YYYY-MM': source month} copies merchant spend, creator spend and new creators; the sheet's own figure wins as soon as it is entered
+        const cf = (M && M.config && M.config.cac && M.config.cac.carry_forward) || {}, carried = [];
+        Object.keys(cf).forEach(m => { const src = cf[m]; if (sp[m] == null && sp[src] != null) { sp[m] = sp[src]; if (csp[m] == null) csp[m] = csp[src]; if (cct[m] == null) cct[m] = cct[src]; carried.push({ m, src }); } });
+        MT_CAC_SHEET = { ok: true, spend: sp, count: ct, creatorSpend: csp, creatorCount: cct, carried }; } catch (e) { MT_CAC_SHEET = { ok: false, err: String(e && e.message || e) }; }
       try { if (typeof renderAll === 'function' && M) renderAll(); } catch (e) {}
       try { const launch = (M && M.config && M.config.roas_status && M.config.roas_status.launch_month) || '2025-11'; const cutK = (typeof MT_CUT === 'string' && MT_CUT) ? MT_CUT : (M && M.latest_month);   // 'YYYY-MM' update date
         const byMonth = {}; let cost = 0, n = 0;
-        PARSED.months.forEach((mm, i) => { const key = mm.y + '-' + String(mm.m).padStart(2, '0'); const c = PARSED.merchant.costUSD[i], k = PARSED.merchant.count[i];
+        PARSED.months.forEach((mm, i) => { const key = mm.y + '-' + String(mm.m).padStart(2, '0'); const c = (MT_CAC_SHEET && MT_CAC_SHEET.ok) ? MT_CAC_SHEET.spend[key] : PARSED.merchant.costUSD[i], k = PARSED.merchant.count[i];   // spend incl. carry_forward placeholders
           byMonth[key] = { cost: c, n: k };
           if (key >= launch && (!cutK || key <= cutK) && c != null) { cost += c; if (k != null) n += k; } });   // since launch, cut at the update date
         mtLiveReport('cac', { ok: true, lastMonth: PARSED.months.length ? PARSED.months[PARSED.months.length - 1] : null, n, cost });
