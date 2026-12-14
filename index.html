@@ -1403,9 +1403,10 @@ function renderInvestorLive() {
   // ---- Path to $100M (option B agreed 18 Nov 2026): funnel from today's measured rates; inputs overridable in config.yaml investor.path
   const PTH = H.planCfg, scaledNow = c.scaled, path = H.plan(c);   // inputs in config.yaml investor.path
   const P5 = path[path.length - 1], cacScaled = P5.cac / PTH.conv, pbScaled = cacScaled / (P5.aps * PTH.margin / 12), cumSpend = sum(path.map(x => x.spend));
+  const vMp = x => x != null && Math.abs(x) >= 1e6 ? '$' + (x / 1e6).toFixed(1) + 'M' : vM(x);   // plan figures to one decimal in $M (Kareem, 14-Dec-26: 2027 shown as $2.5M)
   const pBars = (() => { const pts = [{ l: asOf, v: c.arr, a: true }].concat(path.map(x => ({ l: String(x.y), v: x.arr }))), W = 640, H = 240, bw = 72, gp = (W - 40 - pts.length * bw) / (pts.length - 1), mxv = Math.max(...pts.map(x => x.v));
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="HeyMoon.ai ARR path">` + pts.map((x, i) => { const X = 20 + i * (bw + gp), hh = Math.max(2, (H - 64) * x.v / mxv), Y = H - 30 - hh;
-      return `<rect x="${X.toFixed(0)}" y="${Y.toFixed(0)}" width="${bw}" height="${hh.toFixed(0)}" rx="2" fill="${i === pts.length - 1 ? '#E8401C' : x.a ? '#E8401C' : 'var(--ink)'}" opacity="${x.a ? .55 : 1}"/><text x="${(X + bw / 2).toFixed(0)}" y="${(Y - 8).toFixed(0)}" text-anchor="middle" style="font:600 13px Inter;fill:var(--ink)">${vM(x.v)}</text><text x="${(X + bw / 2).toFixed(0)}" y="${H - 10}" text-anchor="middle" style="font:12px Inter;fill:var(--ink-3)">${x.a ? x.l + ' actual' : x.l}</text>`; }).join('') + '</svg>'; })();
+      return `<rect x="${X.toFixed(0)}" y="${Y.toFixed(0)}" width="${bw}" height="${hh.toFixed(0)}" rx="2" fill="${i === pts.length - 1 ? '#E8401C' : x.a ? '#E8401C' : 'var(--ink)'}" opacity="${x.a ? .55 : 1}"/><text x="${(X + bw / 2).toFixed(0)}" y="${(Y - 8).toFixed(0)}" text-anchor="middle" style="font:600 13px Inter;fill:var(--ink)">${x.a ? vM(x.v) : vMp(x.v)}</text><text x="${(X + bw / 2).toFixed(0)}" y="${H - 10}" text-anchor="middle" style="font:12px Inter;fill:var(--ink-3)">${x.a ? x.l + ' actual' : x.l}</text>`; }).join('') + '</svg>'; })();
   const apsNow = c.aps;   // same ARPA rule: scaled-brand ARR ÷ scaled brands that paid >= $250 in the 3 months
   const spQ3 = mtSheetSpend(mOf(win(qe - 2, qe))), P1 = path[0], pbNow = (cacL && cacL.cac && apsNow) ? (cacL.cac / PTH.conv) / (apsNow * (gm || PTH.margin) / 12) : null;
   const pRow = (l, a, b, x = '') => `<tr><td>${l}</td><td class="now">${a}</td><td class="ar">→</td><td><b>${b}</b></td><td class="basis">${x}</td></tr>`;
@@ -1428,7 +1429,7 @@ function renderInvestorLive() {
   const stp = (n, t, x) => `<div class="cd"><div style="font:700 13px Inter;color:#E8401C">${n}</div><h3 style="margin:2px 0 4px;font:600 16px Inter">${t}</h3><p class="sm" style="margin:0">${x}</p></div>`;
   const pathSec = `<div class="sec"><p class="eb">HeyMoon.ai · management plan</p><h2 class="st">Path to $100M ARR by ${P5.y}<sup style="font-size:.5em;vertical-align:super">*</sup></h2><div class="cd" style="display:grid;grid-template-columns:1.4fr 1fr;gap:28px;align-items:center">
  <div>${pBars}</div>
- <div><div class="mid">${vM(P5.arr)}</div><div class="val2">HeyMoon.ai ARR in ${P5.y}</div><div class="sm" style="margin-top:8px">First milestone: ${vM(P1.arr)} ARR in ${P1.y}, from ${fmt.int(P1.starts)} Phase 1 starts on ${vM(P1.spend)} of acquisition spend, funded by this round.</div>${sumT}</div>
+ <div><div class="mid">${vM(P5.arr)}</div><div class="val2">HeyMoon.ai ARR in ${P5.y}</div><div class="sm" style="margin-top:8px">First milestone: ${vMp(P1.arr)} ARR in ${P1.y}, from ${fmt.int(P1.starts)} Phase 1 starts on ${vM(P1.spend)} of acquisition spend, funded by this round.</div>${sumT}</div>
 </div>
 <div class="g3" style="margin-top:14px">
  ${stp('01', 'More Phase 1 starts', 'Acquisition spend rises from ' + vM(spQ3 != null ? spQ3 * 4 : null) + ' a year today to ' + vM(P5.spend) + ' in ' + P5.y + ', at ' + vM(P1.cac) + '–' + vM(P5.cac) + ' per start (incl. sales salaries).')}
