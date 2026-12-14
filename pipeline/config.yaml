@@ -38,10 +38,11 @@ investor:                                # V2 page settings (agreed with Kareem 
   arpa_method: paying_customers_3m       # V2 2026-11-18 (Kareem): ARPA = ARR ÷ customers that paid >= arpa.min_paid_3m_usd in the same 3 months; every group, both businesses
   path:                                  # V2 2026-11-25 (Kareem): HeyMoon.ai funnel plan (option B, 18 Nov); read by the Investor tab (path to $100M) and the HeyMoon.ai page (2027 targets); 14-Dec-26 (Kareem): calculated month by month (index.html hmModel funnel), ARRR = last 3 months × 4
     years: [2027, 2028, 2029, 2030]
-    spend: [720000, 3000000, 7200000, 14600000]   # acquisition spend per year, USD
+    spend: [720000, 3200000, 7700000, 15700000]   # acquisition spend per year, USD. V2 2026-12-14 (Kareem): 2028-30 +7% (was 3.0M / 7.2M / 14.6M) to hold $100M by 2030 with churn at 20%
     cac: [2000, 2200, 2400, 2600]                 # CAC per Phase 1 start, USD
     conv: 0.30                                    # share of Phase 1 starts that scale to level 2+
-    churn: 0.12                                   # annual churn of scaled brands
+    churn: 0.20                                   # annual churn of scaled brands. V2 2026-12-14 (Kareem): 20% from the second plan year (was 12%), close to today's 22%
+    churn_first_year: 0.12                        # V2 2026-12-14 (Kareem): first plan year (2027) keeps 12%; 2027 targets unchanged
     arr_per_scaled: [24000, 29000, 34000, 40400]  # ARR per scaled brand, USD. V2 2026-12-14 (Kareem): was [24000, 27000, 31000, 35000]; raised with the move to the monthly method (2030 $40.4k, shown as $40k, keeps $100M by 2030; today $30.5k, NRR 114%)
     phase1_price: 1000                            # Phase 1 revenue per start, USD
     margin: 0.50                                  # gross margin used for LTV and payback
