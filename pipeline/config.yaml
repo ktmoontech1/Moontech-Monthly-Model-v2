@@ -36,22 +36,24 @@ cac:                                     # V2 2026-11-17 (Kareem): source = live
 investor:                                # V2 page settings (agreed with Kareem 16-17 Nov 2026); index.html reads these
   raise_text: '<b>Raising $2M at a $20M post-money valuation</b> to scale HeyMoon.ai.'   # V2 2026-12-09 (Kareem): Investor page funding line (page, download, PDF); blank '' hides it
   arpa_method: paying_customers_3m       # V2 2026-11-18 (Kareem): ARPA = ARR ÷ customers that paid >= arpa.min_paid_3m_usd in the same 3 months; every group, both businesses
-  path:                                  # V2 2026-11-25 (Kareem): HeyMoon.ai funnel plan (option B, 18 Nov); read by the Investor tab (path to $100M) and the HeyMoon.ai page (2027 targets)
+  path:                                  # V2 2026-11-25 (Kareem): HeyMoon.ai funnel plan (option B, 18 Nov); read by the Investor tab (path to $100M) and the HeyMoon.ai page (2027 targets); 14-Dec-26 (Kareem): calculated month by month (index.html hmModel funnel), ARRR = last 3 months × 4
     years: [2027, 2028, 2029, 2030]
     spend: [720000, 3000000, 7200000, 14600000]   # acquisition spend per year, USD
     cac: [2000, 2200, 2400, 2600]                 # CAC per Phase 1 start, USD
     conv: 0.30                                    # share of Phase 1 starts that scale to level 2+
     churn: 0.12                                   # annual churn of scaled brands
-    arr_per_scaled: [24000, 27000, 31000, 35000]  # ARR per scaled brand, USD
+    arr_per_scaled: [24000, 29000, 34000, 40400]  # ARR per scaled brand, USD. V2 2026-12-14 (Kareem): was [24000, 27000, 31000, 35000]; raised with the move to the monthly method (2030 $40.4k, shown as $40k, keeps $100M by 2030; today $30.5k, NRR 114%)
     phase1_price: 1000                            # Phase 1 revenue per start, USD
     margin: 0.50                                  # gross margin used for LTV and payback
+    ramp_first_month: 10                          # V2 2026-12-14 (Kareem): 2027 monthly targets: Phase 1 starts rise in a straight line from 10 in January to the month that keeps the year at spend ÷ CAC (360 → 50 in December); whole starts
+    scale_lag_months: 2                           # V2 2026-12-14 (Kareem): 2027 monthly targets: a Phase 1 start scales (conv) this many months later; replaces the even split and straight lines of 25 Nov
 arpa:
   min_paid_3m_usd: 250                   # a 'paying customer' paid at least this much (USD, before seasonality) in the 3-month window
   point_in_time_growth: vs_3_months_earlier
   nrr_upgrade_basis: calendar_quarter    # NRR and upgrade rate: latest complete quarter vs the one before (answers the open point in Changes post handover)
   ounass_default: added_back             # one ARR everywhere; Investor page always adds the buffer back and says the months are provisional
 
-commission_plan:                         # V2 2026-11-25 (Kareem): Commission revenue target, placeholder until the 2027 budget; base = prior calendar year revenue (Nov-Dec estimated from the seasonal weights until actual), phased by month with the same weights
+commission_plan:                         # V2 2026-11-25 (Kareem), confirmed 14-Dec-26 (Kareem) for the 2027 revenue target (Overview): Commission revenue target, placeholder until the 2027 budget; base = prior calendar year revenue (Nov-Dec estimated from the seasonal weights until actual), phased by month with the same weights
   2027: {revenue_growth: 0.20}
 
 plan:                                    # V2 2026-11-16 (Kareem, option B): Investor Metrics v7.1 method, YE of the update year calculated on dashboard actuals; 2027-2030 = v7.1 inputs

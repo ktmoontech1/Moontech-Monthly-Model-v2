@@ -802,15 +802,15 @@ function mtHmLiveSummary() {
   const me = (() => { const I = computeInvestor(), H = hmModel(I); return { arr: H.at(L()).arr }; })();
   return mtWithLive(() => { const I = computeInvestor(), H = hmModel(I), kF = mtFlowK(), kS = L(), a = H.at(kF), sNow = H.at(kS), c = H.churnAt(kS);
     const starts = k => I.nm.filter(br => !H.isDirect(br) && I.sinceK(br) === k).length, st3 = [kF - 2, kF - 1, kF].reduce((x, k) => x + starts(k), 0) / 3;
-    const TG = H.target(kF), need = TG.p && TG.p.starts ? TG.p.starts / 12 : null;
-    return { kF, flowM: S.months[kF], arr: a.arr, arr3: H.at(kF - 3).arr, rev: I.nmRev([kF]), startsF: starts(kF), active: sNow.active, scaled: sNow.scaled, churn: c.rate, ch: c.ch, paid: c.paid, l1: c.l1rate, st3, need, meArr: me.arr, meM: M.latest_month }; }); }
+    const TG = H.target(kF), need = TG.need || null, needLab = TG.mode === 'track' ? 'this month' : 'in Jan-' + String(TG.TY).slice(2) + ' (target rises to ' + Math.round(TG.mo.last) + ' by Dec)';
+    return { kF, flowM: S.months[kF], arr: a.arr, arr3: H.at(kF - 3).arr, rev: I.nmRev([kF]), startsF: starts(kF), active: sNow.active, scaled: sNow.scaled, churn: c.rate, ch: c.ch, paid: c.paid, l1: c.l1rate, st3, need, needLab, meArr: me.arr, meM: M.latest_month }; }); }
 function mtHmLiveBand(page) {
   const L0 = MT_HM_LIVE; if (mtHmMode() !== 'live' || !L0) return '';
   if (!L0.ok) return `<div class="cd" style="margin-top:10px;padding:10px 16px;border-left:3px solid #C0392B"><b>HeyMoon.ai live</b> · live ladder not loaded (${esc(L0.err || 'sheet unreachable')}); figures below are month-end.</div>`;
   let x; try { x = mtHmLiveSummary(); } catch (e) { console.error(e); return ''; } if (!x) return '';
   const v = fmt.money, p = r => r == null || isNaN(r) ? '—' : Math.round(r * 100) + '%', g = (a, b) => (a != null && b) ? (a / b - 1 >= 0 ? '+' : '−') + Math.abs(Math.round((a / b - 1) * 100)) + '%' : '';
   const c = L0.cur, mon = fmt.monthLong(L0.curMonth).split(' ')[0], fm = fmt.month(x.flowM), day = mtTodayLab();
-  const pace = x.need ? `<span>Plan pace: ${x.st3.toFixed(0)} Phase 1 starts a month (last 3 months) vs ${Math.round(x.need)} needed for ${(mtInv().path || {}).years ? mtInv().path.years[0] : 2027}</span>` : '';
+  const pace = x.need ? `<span>Plan pace: ${x.st3.toFixed(0)} Phase 1 starts a month (last 3 months) vs ${Math.round(x.need)} needed ${x.needLab || ''}</span>` : '';
   const mtd = `<span>${mon} to date: ${c.rev ? v(c.rev) + ' paid by ' + c.payers.length + ' brand' + (c.payers.length === 1 ? '' : 's') : 'nothing paid'}${c.refund ? ', refunds −' + v(c.refund) : ''}${c.newBrands.length ? ', ' + c.newBrands.length + ' new' : ''}${c.churns.length ? ', ' + c.churns.length + ' churned' : ''}</span>`;
   return `<div class="cd" style="margin-top:10px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;border-left:3px solid #1F8A52">
 <b>HeyMoon.ai live</b><span class="sm">revenue to ${(() => { const [y, m] = x.flowM.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate() + ' ' + fmt.month(x.flowM).slice(0, 3); })()}${L0.provisional ? ' (provisional until ' + mtLiveCfg().provisional_until_day + ' ' + mon.slice(0, 3) + ')' : ''} · brands to ${day} · not added to the company or Commission figures${page === 'kpis' ? '' : ' below'}</span>
@@ -1141,17 +1141,39 @@ function hmModel(I) {
   };
   // the funnel plan (option B, 18 Nov): inputs from config investor.path, these defaults otherwise
   const planCfg = Object.assign({ years: [2027, 2028, 2029, 2030], spend: [720000, 3000000, 7200000, 14600000], cac: [2000, 2200, 2400, 2600], conv: 0.30, churn: 0.12, arr_per_scaled: [24000, 27000, 31000, 35000], phase1_price: 1000, margin: 0.50 }, mtInv().path || {});
-  const plan = scaledStart => { const P = planCfg, path = []; let s = scaledStart;
-    P.years.forEach((y, i) => { const st = P.spend[i] / P.cac[i], nw = st * P.conv, s0 = s; s = s * (1 - P.churn) + nw * (1 - P.churn / 2);
-      const arr = s * P.arr_per_scaled[i] + st * P.phase1_price, p1 = st / 4, act = s + p1, arpa = arr / act, lost = s0 * P.churn + nw * P.churn / 2 + st * (1 - P.conv), lc = lost / ((s0 + s) / 2 + p1), ltv = arpa * P.margin / lc;
-      path.push({ y, spend: P.spend[i], cac: P.cac[i], starts: st, scaled: s, arr, ltvcac: ltv / P.cac[i], aps: P.arr_per_scaled[i] }); });
-    return path; };
-  // targets for the first plan year (agreed 25 Nov): Phase 1 starts even by month; scaled brands and ARR on a straight line from the Dec actual to the year-end target; CAC = plan CAC
-  // before the year starts: 'pace' (plan from the latest month, or the Dec actual once it exists); during the year: 'track' (actual vs target to date)
-  const target = k1 => { const TY = planCfg.years[0], kD = mtMonthK((TY - 1) + '-12'), Lk = mtFlowK(), kS = (kD >= 0 && kD <= Lk) ? kD : Lk, a0 = at(kS), p = plan(a0.scaled)[0];
-    if (+S.months[k1].slice(0, 4) < TY || kD < 0) return { mode: 'pace', TY, p, a0, kS };
-    const m = Math.min(12, k1 - kD), a1 = at(k1), sAct = nm.filter(br => !isDirect(br) && sinceK(br) > kD && sinceK(br) <= k1).length;
-    return { mode: 'track', TY, p, a0, kS, m, starts: { a: sAct, t: p.starts / 12 * m }, scaled: { a: a1.scaled, t: a0.scaled + (p.scaled - a0.scaled) * m / 12 }, arr: { a: a1.arr, t: a0.arr + (p.arr - a0.arr) * m / 12 }, cacT: p.cac }; };
+  // the funnel plan on the dashboard's monthly method (14-Dec-26, Kareem; replaces the annual step of 18 Nov, which counted every start of a year as scaled by
+  // its December): Phase 1 starts rise in a straight line within each year, from ramp_first_month (10) in the first plan year and from the previous December
+  // after it, to the month that keeps each year at spend ÷ CAC (2027: 10 → 50, 360); conv of each month's starts scale scale_lag_months (2) later; scaled
+  // brands churn churn/12 a month and earn that year's arr_per_scaled; the book at the start point (its ARRR and scaled brands) runs off at the same rate and
+  // grows with arr_per_scaled; Phase 1 pays phase1_price in its start month; ARRR = last 3 months × 4, as the actual. kS = start month (Dec before the first
+  // plan year once loaded, else the last complete month), a0 = at(kS).
+  const startsIn = k => nm.filter(br => !isDirect(br) && sinceK(br) === k).length;
+  const funnel = (a0, kS) => { const P = planCfg, Y = P.years, TY = Y[0], kF = mtFlowK(), lag = P.scale_lag_months != null ? P.scale_lag_months : 2, cm = P.churn / 12;
+    const kD = kS + (TY - 1 - +S.months[kS].slice(0, 4)) * 12 + (12 - +S.months[kS].slice(5, 7)), ext = kD - kS;   // months from the start point to the December before the plan
+    const avg3 = [kF - 2, kF - 1, kF].reduce((x, k) => x + startsIn(k), 0) / 3, bookM = a0.arr / 12;
+    const preSt = i => { const k = kD + 1 + i; return k <= kF ? startsIn(k) : avg3; }, preRev = i => { const k = kD + 1 + i; return k <= kF ? nmRev([k]) : bookM; };
+    const st = []; let prev = null; Y.forEach((y, yi) => { const N = P.spend[yi] / P.cac[yi], f = yi === 0 ? (P.ramp_first_month != null ? P.ramp_first_month : N / 12) : prev, l = 2 * N / 12 - f;
+      for (let i = 0; i < 12; i++) st.push(Math.round(f + (l - f) * i / 11)); prev = l; });
+    const rows = []; let sNew = 0, cumS = 0, cumR = 0;
+    st.forEach((n, i) => { const yi = Math.floor(i / 12), g = P.arr_per_scaled[yi] / P.arr_per_scaled[0], lagSt = i - lag >= 0 ? st[i - lag] : preSt(i - lag), nw = P.conv * lagSt, dec = Math.pow(1 - cm, i + 1 + ext);
+      sNew = sNew * (1 - cm) + nw; const book = bookM * dec * g, scR = sNew * P.arr_per_scaled[yi] / 12, p1R = n * P.phase1_price, rev = book + scR + p1R;
+      if (i % 12 === 0) { cumS = 0; cumR = 0; } cumS += n; cumR += rev;
+      rows.push({ i, y: Y[yi], month: Y[yi] + '-' + String(i % 12 + 1).padStart(2, '0'), starts: n, spend: n * P.cac[yi], newScaled: nw, scaled: a0.scaled * dec + sNew, book, scR, p1R, rev, cumStarts: cumS, cumRev: cumR }); });
+    rows.forEach((r, i) => { const w = [i - 2, i - 1, i]; r.arrr = 4 * w.reduce((x, j) => x + (j >= 0 ? rows[j].rev : preRev(j)), 0);
+      r.scArr = 4 * w.reduce((x, j) => x + (j >= 0 ? rows[j].book + rows[j].scR : preRev(j)), 0); r.p1Arr = 4 * w.reduce((x, j) => x + (j >= 0 ? rows[j].p1R : 0), 0); r.p1Q = w.reduce((x, j) => x + (j >= 0 ? rows[j].starts : 0), 0) * 4; });
+    // year view (same fields as before; LTV/CAC keeps the 18-Nov steady-state formula on the year's figures)
+    const path = Y.map((y, yi) => { const ys = rows.slice(yi * 12, yi * 12 + 12), e = ys[11], s0 = yi ? rows[yi * 12 - 1].scaled : a0.scaled, s = e.scaled, stY = ys.reduce((x, r) => x + r.starts, 0), nwY = ys.reduce((x, r) => x + r.newScaled, 0);
+      const p1 = stY / 4, act = s + p1, arpa = e.arrr / act, lost = s0 * P.churn + nwY * P.churn / 2 + stY * (1 - P.conv), lc = lost / ((s0 + s) / 2 + p1), ltv = arpa * P.margin / lc;
+      return { y, spend: stY * P.cac[yi], cac: P.cac[yi], starts: stY, scaled: s, arr: e.arrr, rev: e.cumRev, ltvcac: ltv / P.cac[yi], aps: P.arr_per_scaled[yi], scArr: e.scArr, p1Arr: e.p1Arr, p1Q: e.p1Q, first: ys[0].starts, last: e.starts }; });
+    return { rows, path, lag, kD }; };
+  const plan = a0 => funnel(a0, a0.k).path;   // Investor page: from the latest month
+  // targets for the first plan year: the funnel's first 12 months (14-Dec-26). Before the year 'pace' (from the latest month, or the Dec actual once it exists); during it 'track' (actual vs target to date)
+  const target = k1 => { const TY = planCfg.years[0], kD = mtMonthK((TY - 1) + '-12'), Lk = mtFlowK(), kS = (kD >= 0 && kD <= Lk) ? kD : Lk, a0 = at(kS), F = funnel(a0, kS), p = F.path[0];
+    const rows = F.rows.slice(0, 12), ye = { starts: p.starts, scaled: p.scaled, arr: p.arr, rev: p.rev, spend: p.spend }, mo = { rows, ye, lag: F.lag, first: p.first, last: p.last };
+    if (+S.months[k1].slice(0, 4) < TY || kD < 0) return { mode: 'pace', TY, p, a0, kS, mo, rows, ye, need: rows[0].starts };
+    const m = Math.min(12, k1 - kD), r = rows[m - 1], a1 = at(k1), sAct = nm.filter(br => !isDirect(br) && sinceK(br) > kD && sinceK(br) <= k1).length;
+    return { mode: 'track', TY, p, a0, kS, mo, rows, ye, m, need: rows[Math.min(m, 11)].starts, starts: { a: sAct, t: r.cumStarts }, scaled: { a: a1.scaled, t: r.scaled }, arr: { a: a1.arr, t: r.arrr },
+      rev: { a: nmRev(win(kD + 1, k1)), t: r.cumRev }, cacT: p.cac }; };
   // churn split (agreed 30 Nov 2026): headline = cumulative share of brands that have paid; breakouts = L1 (pilots judged 3+ months after their Phase 1 start) and after scaling (L2+, incl. direct entry); CSM ladder decides churn; Jetour (cost-per-lead) counted as an L1 pilot
   const PILOT_AGE = mtRS().pilot_window_months || 3;   // config.yaml roas_status.pilot_window_months
   const churnAt = k => { const br = nm.filter(b => sinceK(b) >= 0 && sinceK(b) <= k), out = { paid: br.length, ch: 0, l1: 0, post: 0, scaledN: 0, pilots: 0, pScaled: 0, pLeft: 0, pNoPay: 0, pPaying: 0, young: 0, youngScaled: 0, tts: [], noPayNames: [], slow: [] };
@@ -1379,7 +1401,7 @@ function renderInvestorLive() {
   const cq2 = (l, v, d, lower, s, kind, prev) => { let chip = ''; if (d != null && isFinite(d)) { const good = lower ? d <= 0 : d >= 0, t = kind === 'pts' ? (d >= 0 ? '+' : '−') + Math.abs(d * 100).toFixed(0) + ' pts' : kind === 'mo' ? 'from ' + fmt.mo(prev) : vS(d); chip = `<div class="val2" style="color:${good ? '#1F8A52' : '#C0392B'}">${d >= 0 ? '▲' : '▼'} ${t} <span class="sm" style="font-weight:400">${kind === 'mo' ? 'in' : 'vs'} ${qP}</span></div>`; } return `<div class="cd"><p class="eb">${l}</p><div class="mid">${v}</div>${chip}${s ? '<div class="sm">' + s + '</div>' : ''}</div>`; };
   const arrGq = gx(cq.arr, pq.arr), cc = (l, v, s, x = '') => `<div class="cd"><p class="eb">${l}</p><div class="mid">${v}</div>${x}${s ? '<div class="sm">' + s + '</div>' : ''}</div>`;
   // ---- Path to $100M (option B agreed 18 Nov 2026): funnel from today's measured rates; inputs overridable in config.yaml investor.path
-  const PTH = H.planCfg, scaledNow = c.scaled, path = H.plan(scaledNow);   // inputs in config.yaml investor.path
+  const PTH = H.planCfg, scaledNow = c.scaled, path = H.plan(c);   // inputs in config.yaml investor.path
   const P5 = path[path.length - 1], cacScaled = P5.cac / PTH.conv, pbScaled = cacScaled / (P5.aps * PTH.margin / 12), cumSpend = sum(path.map(x => x.spend));
   const pBars = (() => { const pts = [{ l: asOf, v: c.arr, a: true }].concat(path.map(x => ({ l: String(x.y), v: x.arr }))), W = 640, H = 240, bw = 72, gp = (W - 40 - pts.length * bw) / (pts.length - 1), mxv = Math.max(...pts.map(x => x.v));
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="HeyMoon.ai ARR path">` + pts.map((x, i) => { const X = 20 + i * (bw + gp), hh = Math.max(2, (H - 64) * x.v / mxv), Y = H - 30 - hh;
@@ -1399,10 +1421,10 @@ function renderInvestorLive() {
   const gRow = t => `<tr class="grp"><td colspan="5">${t}</td></tr>`;
   // where the 2030 ARR comes from: brand count at today's ARR per brand, ARR per brand uplift, Phase 1 revenue
   const sumT = `<table class="pt" style="margin-top:16px"><thead><tr><th>Where the ${vM(P5.arr)} comes from</th><th>Brands</th><th>× ARR per brand</th><th>= ARR</th></tr></thead><tbody>
-   <tr><td>Scaled brands</td><td>${fmt.int(P5.scaled)}</td><td>${vM(P5.aps)}</td><td>${vM(P5.scaled * P5.aps)}</td></tr>
-   <tr><td>Phase 1 brands (in the year)</td><td>${fmt.int(P5.starts)}</td><td>${vM(PTH.phase1_price)}</td><td>${vM(P5.starts * PTH.phase1_price)}</td></tr>
+   <tr><td>Scaled brands (at Dec-${String(P5.y).slice(2)}; ARR per brand over Oct–Dec)</td><td>${fmt.int(P5.scaled)}</td><td>${vM(P5.scArr / P5.scaled)}</td><td>${vM(P5.scArr)}</td></tr>
+   <tr><td>Phase 1 starts (Oct–Dec, annualised)</td><td>${fmt.int(P5.p1Q)}</td><td>${vM(PTH.phase1_price)}</td><td>${vM(P5.p1Arr)}</td></tr>
    <tr><td><b>HeyMoon.ai ARR ${P5.y}</b></td><td></td><td></td><td><b>${vM(P5.arr)}</b></td></tr></tbody></table>
-   ${apsNow ? `<div class="sm" style="margin-top:8px">About ${Math.round(100 * P5.scaled * apsNow / (P5.scaled * P5.aps))}% of scaled-brand ARR comes from more brands at today's ${vM(apsNow)} per brand; the rest from brands spending more as they climb the ladder.</div>` : ''}`;
+   ${apsNow ? `<div class="sm" style="margin-top:8px">About ${Math.round(100 * apsNow / (P5.scArr / P5.scaled))}% of scaled-brand ARR comes from more brands at today's ${vM(apsNow)} per brand; the rest from brands spending more as they climb the ladder.</div>` : ''}`;
   const stp = (n, t, x) => `<div class="cd"><div style="font:700 13px Inter;color:#E8401C">${n}</div><h3 style="margin:2px 0 4px;font:600 16px Inter">${t}</h3><p class="sm" style="margin:0">${x}</p></div>`;
   const pathSec = `<div class="sec"><p class="eb">HeyMoon.ai · management plan</p><h2 class="st">Path to $100M ARR by ${P5.y}<sup style="font-size:.5em;vertical-align:super">*</sup></h2><div class="cd" style="display:grid;grid-template-columns:1.4fr 1fr;gap:28px;align-items:center">
  <div>${pBars}</div>
@@ -1423,7 +1445,7 @@ function renderInvestorLive() {
  ${gRow('Unit economics · held at today\'s levels, or more conservative')}
  ${uRow('Phase 1 → scaled conversion', '~' + vP(PTH.conv), vP(PTH.conv), PTH.conv, PTH.conv, 'pts', false, 'Held: ' + vP(chS.conv) + ' observed (' + chS.pScaled + ' of ' + chS.pilots + ' pilots started ' + chS.age + '+ months ago)')}
  ${uRow('Churn after scaling (a year)', vP(chS.postAnn), vP(PTH.churn), chS.postAnn, PTH.churn, 'pts', true, 'Held: ' + chS.post + ' of ' + chS.scaledN + ' scaled brands lost so far')}
- ${uRow('ARR per scaled brand', vM(apsNow), vM(P5.aps), apsNow, P5.aps, null, false, 'Brands have had little time to climb the ladder (launched Jan-26); top scaled brand already at ' + vM(topAps) + ', ' + nAbove + ' of ' + c.scaled + ' scaled brands at ' + vM(PTH.arr_per_scaled[0]) + '+; NRR ' + vP(nrrQ.nrr))}
+ ${uRow('ARR per scaled brand', vM(apsNow), vM(P5.aps), apsNow, P5.aps, null, false, (apsNow ? 'About ' + vS(Math.pow(P5.aps / apsNow, 1 / (P5.y - +S.months[Lk].slice(0, 4))) - 1).replace('+', '+') + ' a year from today. ' : '') + 'Brands have had little time to climb the ladder (launched Jan-26); top scaled brand already at ' + vM(topAps) + ', ' + nAbove + ' of ' + c.scaled + ' scaled brands at ' + vM(PTH.arr_per_scaled[0]) + '+; NRR ' + vP(nrrQ.nrr))}
  ${uRow('CAC per Phase 1 start', vM(cacL && cacL.cac) + ' (' + (cacL ? cacL.lab : '') + ')', vM(P5.cac), cacL && cacL.cac, P5.cac, null, true, vM(PTH.cac[0]) + ' in ' + PTH.years[0] + ', between the ' + (cacL ? cacL.lab : '') + ' run rate (' + vM(cacL && cacL.cac) + ') and fully loaded CAC to ' + asOf + ' (' + vM(c.cac) + '); rises to ' + vM(P5.cac) + ' by ' + P5.y + (c.cac ? ' (' + Math.round((P5.cac / c.cac - 1) * 100) + '% above fully loaded today)' : '') + ', conservative: assumes CAC gets worse as we scale (harder-to-win brands, more sales hires)')}
  ${uRow('LTV / CAC (all brands)', fmt.x(cq.ltvcac) + ' (' + qN + ')', fmt.x(P5.ltvcac), cq.ltvcac, P5.ltvcac, null, false, 'Lower from the conservative CAC, and fast growth adds many new Phase 1 brands')}
  ${uRow('Payback per scaled brand', fmt.mo(pbNow) + ' (' + (cacL ? cacL.lab : '') + ')', fmt.mo(pbScaled), pbNow, pbScaled, null, true, 'Higher CAC, mostly offset by higher ARR per brand')}
@@ -1475,7 +1497,7 @@ function renderInvestorLive() {
 <dt>CAC payback</dt><dd>CAC ÷ monthly gross profit per brand (ARPA × ${vP(NM_MARGIN)} ÷ 12).</dd>
 <dt>Upgrade rate</dt><dd>Brands moving up one or more ROAS levels in the quarter ÷ brands active in it.</dd>
 <dt>Gross margin</dt><dd>Company gross profit ÷ revenue, Jan–${fmt.month(S.months[Lk]).slice(0, 3)} ${yrL}, from the management P&amp;L.</dd>
-<dt>Path to $100M<sup>*</sup></dt><dd>HeyMoon.ai only. Phase 1 starts = acquisition spend ÷ CAC per start; scaled brands = starts × conversion, less annual churn of scaled brands; ARR = scaled brands × ARR per scaled brand + Phase 1 revenue.</dd>
+<dt>Path to $100M<sup>*</sup></dt><dd>HeyMoon.ai only, month by month. Phase 1 starts = acquisition spend ÷ CAC per start, rising steadily through each year; a share of each month's starts scale two months later; scaled brands churn each month; ARR = the last 3 months of revenue × 4, as reported (scaled brands at that year's ARR per brand, plus Phase 1 revenue).</dd>
 </dl></details>
 <p class="sm" style="margin-top:20px">MoonTech · Confidential · figures in USD · data as at ${dAs} · updated monthly</p>
 </div>`;
@@ -1499,14 +1521,23 @@ function mtTgtCell(l, a, t, f, lower, note) { const r = (a != null && t) ? (lowe
   return `<div><div class="sm" style="text-transform:uppercase;letter-spacing:.08em;font-size:10.5px">${l}</div><div style="font:600 20px/1.2 'Inter Tight',Inter,sans-serif">${f(a)} <span class="sm" style="font-weight:400">vs ${f(t)}</span></div><div class="sm" style="color:${col};font-weight:600">${r == null ? '—' : lower ? (a <= t ? 'on target' : vPct(a / t - 1) + ' above target') : Math.round(a / t * 100) + '% of target'}${note ? ' <span style="color:var(--ink-3);font-weight:400">· ' + note + '</span>' : ''}</div></div>`; }
 const vPct = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(0) + '%';
 function hmTrack(TG, cacAct, vM) { const mL = fmt.month(S.months[TG.kS + TG.m]);
-  return `<div class="plan" style="border-left-color:var(--ink)"><b>${TG.TY} target vs actual · to ${mL}</b> (${TG.m} of 12 months; full-year target ${fmt.int(TG.p.starts)} Phase 1 starts, ${fmt.int(TG.p.scaled)} scaled brands, ${vM(TG.p.arr)} ARR)
-<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:10px">${mtTgtCell('Phase 1 starts, year to date', TG.starts.a, TG.starts.t, fmt.int)}${mtTgtCell('Scaled brands', TG.scaled.a, TG.scaled.t, fmt.int)}${mtTgtCell('ARR', TG.arr.a, TG.arr.t, vM)}${mtTgtCell('CAC · period', cacAct, TG.cacT, vM, true)}</div></div>`; }
+  return `<div class="plan" style="border-left-color:var(--ink)"><b>${TG.TY} target vs actual · to ${mL}</b> (${TG.m} of 12 months; full-year target ${fmt.int(TG.ye.starts)} Phase 1 starts, ${vM(TG.ye.rev)} revenue, ${fmt.int(TG.ye.scaled)} scaled brands and ${vM(TG.ye.arr)} ARR by December)
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:10px">${mtTgtCell('Phase 1 starts, year to date', TG.starts.a, TG.starts.t, fmt.int)}${mtTgtCell('Revenue, year to date', TG.rev.a, TG.rev.t, vM)}${mtTgtCell('Scaled brands', TG.scaled.a, TG.scaled.t, fmt.int)}${mtTgtCell('ARR', TG.arr.a, TG.arr.t, vM)}${mtTgtCell('CAC · period', cacAct, TG.cacT, vM, true)}</div></div>`; }
 // Commission revenue target (config commission_plan, agreed 25 Nov: +20% placeholder until the budget): base = prior calendar year, Nov–Dec estimated from the seasonal weights until actual; phased by the same weights
 function commTarget(TY) { const cp = ((M.config || {}).commission_plan || {}), e = cp[TY] || cp[String(TY)]; if (!e) return null;
   const w = D.weights || [], ws = w.reduce((a, b) => a + b, 0), kb0 = mtMonthK((TY - 1) + '-01'), Lk = L(); if (kb0 < 0 || !ws) return null;
   const kb1 = Math.min(kb0 + 11, Lk), done = kb1 - kb0 + 1, act = S.rev_legacy.slice(kb0, kb1 + 1).reduce((a, b) => a + (b || 0), 0), wDone = w.slice(0, done).reduce((a, b) => a + b, 0) / ws;
   const base = done >= 12 ? act : act / wDone, target = base * (1 + e.revenue_growth), month = i => target * w[i] / ws;
   return { TY, g: e.revenue_growth, base, est: done < 12, done, act, target, month, kT0: kb0 + 12 }; }
+// 2027 revenue target (14-Dec-26, Kareem): Commission (commission_plan, +20%, seasonal phasing) + HeyMoon.ai (monthly funnel, hmModel target); one row per month
+function mtRevTargets(TG) { const CT = commTarget(TG.TY); if (!CT) return null;
+  const rows = TG.rows.map((r, i) => ({ month: r.month, comm: CT.month(i), hm: r.rev, total: CT.month(i) + r.rev, starts: r.starts, spend: r.spend, newScaled: r.newScaled, scaled: r.scaled, arrr: r.arrr }));
+  const t = f => rows.reduce((a, r) => a + r[f], 0);
+  return { TY: TG.TY, CT, rows, comm: t('comm'), hm: t('hm'), total: t('total'), starts: t('starts'), spend: t('spend'), ye: TG.ye, first: TG.rows[0].starts, last: TG.rows[11].starts }; }
+function mtRevTargetCsv(RT) { const P = mtInv().path || {}, f = x => Math.round(x), h = ['Month', 'Total revenue target (USD)', 'Commission revenue target (USD)', 'HeyMoon.ai revenue target (USD)', 'HeyMoon.ai Phase 1 starts', 'HeyMoon.ai acquisition spend at plan CAC (USD)', 'HeyMoon.ai brands scaling to L2+ in the month', 'HeyMoon.ai scaled brands at month end', 'HeyMoon.ai ARRR at month end (USD)'];
+  const L_ = RT.rows.map(r => [r.month, f(r.total), f(r.comm), f(r.hm), r.starts, f(r.spend), r.newScaled.toFixed(1), r.scaled.toFixed(1), f(r.arrr)].join(','));
+  L_.push(['Total ' + RT.TY, f(RT.total), f(RT.comm), f(RT.hm), RT.starts, f(RT.spend), '', RT.ye.scaled.toFixed(1), f(RT.ye.arr)].join(','));
+  return [h.join(','), ...L_, '', '"Commission: +' + Math.round(RT.CT.g * 100) + '% on ' + (RT.TY - 1) + ' revenue, phased by the seasonal pattern (placeholder until the budget). HeyMoon.ai: Phase 1 starts ' + RT.first + ' to ' + RT.last + ' a month (' + RT.starts + ' a year at $' + (P.cac || [2000])[0] + ' CAC), ' + Math.round((P.conv || 0.3) * 100) + '% scale ' + (P.scale_lag_months != null ? P.scale_lag_months : 2) + ' months later at $' + ((P.arr_per_scaled || [24000])[0] / 1000) + 'k ARRR, ' + Math.round((P.churn || 0.12) * 100) + '% annual churn of scaled brands. Source: config.yaml (Kareem, 14-Dec-26)."'].join('\n'); }
 function renderHeyMoon() {   // live mode (9-Dec-26): month-end tiles for CAC, upgrade rate, NRR and the LTV strip, live ladder for the rest
   if (!document.getElementById('page-heymoon')) return;
   if (!mtLiveOn()) return renderHeyMoonCore(null, false);
@@ -1556,7 +1587,7 @@ function renderHeyMoonCore(me, dry) {
   const tile = (l, v, ch, s) => `<div class="cd"><p class="eb">${l}</p><div class="mid">${v}</div>${ch || ''}${s ? '<div class="sm">' + s + '</div>' : ''}</div>`;
   // ---- plan line (2027 targets, same funnel as the Investor plan)
   const TG = H.target(k1), plan = Object.assign({ y: TG.TY }, TG.p);   // first plan year, same funnel and config inputs as the Investor plan, from the latest month (as the Investor tab)
-  const runRate = W_(Math.max(0, kF - 2), kF).starts * 4, paceR = plan.starts ? runRate / plan.starts : null;
+  const runRate = W_(Math.max(0, kF - 2), kF).starts * 4, paceR = TG.need ? runRate / 12 / TG.need : null;   // pace vs the ramp: January's target before the year
   const paceCol = paceR == null ? '#E8401C' : paceR >= 1 ? '#1F8A52' : paceR >= 0.5 ? '#B07218' : '#C0392B', paceBg = paceR == null ? 'var(--card)' : paceR >= 1 ? 'rgba(31,138,82,.08)' : paceR >= 0.5 ? 'rgba(176,114,24,.10)' : 'rgba(192,57,43,.08)';
   // ---- funnel: brands that started Phase 1 in the period, where they are now
   const coh = nm.filter(br => !isDirect(br) && sinceK(br) >= k0 && sinceK(br) <= k1), cohMig = coh.filter(br => br.migrated), cohDir = nm.filter(br => isDirect(br) && sinceK(br) >= k0 && sinceK(br) <= k1);
@@ -1598,7 +1629,7 @@ ${mtMonthToDate()}
  ${hot('Phase 1 starts · ' + cLab, w.starts, wp ? dN(w.starts, wp.starts) : '', (w.mig ? 'incl. ' + w.mig + ' migrated from Commission · ' : '') + (w.dir ? '+ ' + w.dir + ' direct entry · ' : '') + paidBy(k1).filter(br => !isDirect(br)).length + ' since launch')}
  ${hot('Scaled brands · ' + sLab, cS.scaled, p ? dN(cS.scaled, p.scaled) : '', 'Active at ladder level 2+ (incl. direct entry)')}
 </div></div>
-${TG.mode === 'track' ? hmTrack(TG, w.cac, vM) : `<div class="plan" style="border-left-color:${paceCol};background:${paceBg}"><b>Target for ${plan.y}:</b> ${fmt.int(plan.starts)} Phase 1 starts, about ${fmt.int(plan.scaled)} scaled brands, ${vM(plan.arr)} ARR by year end. <b>Today:</b> ${fmt.int(runRate)} starts a year (run rate), ${cS.scaled} scaled brands, ${vM(c.arr)} ARR. That needs about ${fmt.int(plan.starts / 12)} Phase 1 starts a month; the last 3 months averaged ${(runRate / 12).toFixed(0)}.</div>`}
+${TG.mode === 'track' ? hmTrack(TG, w.cac, vM) : `<div class="plan" style="border-left-color:${paceCol};background:${paceBg}"><b>Target for ${plan.y}:</b> ${fmt.int(TG.ye.starts)} Phase 1 starts (${TG.rows[0].starts} a month in January rising to ${TG.rows[11].starts} in December), ${vM(TG.ye.rev)} revenue in the year, about ${fmt.int(TG.ye.scaled)} scaled brands and ${vM(TG.ye.arr)} ARR by December. <b>Today:</b> ${fmt.int(runRate)} starts a year (run rate), ${cS.scaled} scaled brands, ${vM(c.arr)} ARR. January needs ${TG.rows[0].starts} Phase 1 starts; the last 3 months averaged ${(runRate / 12).toFixed(0)}.</div>`}
 <div class="sec"><h2 class="st">Economics</h2><div class="g4">
  ${tCac}
  ${(() => { const cs = H.churnAt(kS), seg = (n, col) => n ? `<span style="flex:${n};background:${col}"></span>` : '', mo = x => x == null ? '—' : (x % 1 ? x.toFixed(1) : x) + (x === 1 ? ' month' : ' months');
@@ -1646,7 +1677,7 @@ ${watch.length ? `<table class="fun" style="width:100%;border-collapse:collapse"
 <dt>Spend per scaled brand</dt><dd>Average total paid to date by brands that scaled from Phase 1 (incl. migrated brands that started at L1), divided by the $1,000 Phase 1 price.</dd>
 <dt>NRR / GRR</dt><dd>Revenue in the window from brands that paid in the window before, ÷ what they paid then; GRR caps each brand at its earlier level.</dd>
 <dt>LTV, payback</dt><dd>LTV = ARPA × ${vP(NM_MARGIN)} margin ÷ annualised churn of all brands (to be rebuilt on the L1 / after-scaling split). Payback = fully loaded CAC ÷ (ARPA × ${vP(NM_MARGIN)} ÷ 12).</dd>
-<dt>Plan</dt><dd>${plan.y} targets from the Investor tab's funnel plan (acquisition spend ÷ CAC → Phase 1 starts → 30% scale → 12% churn → ARR per scaled brand).</dd>
+<dt>Plan</dt><dd>${plan.y} targets from the Investor tab's funnel plan, month by month (acquisition spend ÷ CAC → Phase 1 starts rising through the year → 30% scale two months later → 12% churn → ARR per scaled brand; ARR = last 3 months × 4).</dd>
 </dl></details>
 <p class="sm" style="margin-top:16px">All brands: <a href="#" data-goto="ladder">ROAS Ladder</a> · spend detail: <a href="#" data-goto="cac">CAC</a></p>
 </div>`;
@@ -1945,6 +1976,14 @@ function renderOverview() {
   const lab = k => fmt.month(S.months[k]), rng = mtRangeLab, vM = x => fmt.money(x), vN = x => x == null ? '—' : fmt.int(x), vP = (x, d = 0) => x == null || isNaN(x) ? '—' : (x * 100).toFixed(d) + '%';
   const cLab = rng(k0, k1), lyLab = ly0 >= 0 ? rng(ly0, ly1) : '—';
   const I = computeInvestor(), H = hmModel(I), CM = commModel(), CR = (D.series || {}).creators || S.creators;
+  // ---- 2027 revenue target (14-Dec-26): before the year the target and its monthly phasing (for sales); from January actual vs target to date
+  const tgtRT = (() => { try { return mtRevTargets(H.target(k1)); } catch (e) { console.error(e); return null; } })();
+  const tgtHtml = (() => { const RT = tgtRT; if (!RT) return ''; const TGr = H.target(k1), Y2 = String(RT.TY).slice(2), q = (f, j) => RT.rows.slice(j * 3, j * 3 + 3).reduce((a, r) => a + r[f], 0);
+    const tbl = `<details style="margin-top:8px"><summary>Monthly targets ${RT.TY} (for sales)</summary><div style="overflow-x:auto"><table class="sc" style="width:100%;margin-top:8px"><thead><tr><th style="text-align:left">Month</th><th>Total revenue</th><th>Commission</th><th>HeyMoon.ai</th><th>Phase 1 starts</th><th>Spend at plan CAC</th><th>Scaled brands (month end)</th><th>HeyMoon.ai ARRR</th></tr></thead><tbody>${RT.rows.map(r => `<tr><td style="text-align:left">${fmt.month(r.month)}</td><td>${vM(r.total)}</td><td>${vM(r.comm)}</td><td>${vM(r.hm)}</td><td>${r.starts}</td><td>${vM(r.spend)}</td><td>${Math.round(r.scaled)}</td><td>${vM(r.arrr)}</td></tr>`).join('')}<tr style="font-weight:600"><td style="text-align:left">${RT.TY}</td><td>${vM(RT.total)}</td><td>${vM(RT.comm)}</td><td>${vM(RT.hm)}</td><td>${RT.starts}</td><td>${vM(RT.spend)}</td><td>${Math.round(RT.ye.scaled)}</td><td>${vM(RT.ye.arr)}</td></tr></tbody></table></div><p class="sm" style="margin:6px 0 0"><a href="#" id="ov-tgt-csv">Download monthly targets (CSV)</a> · Commission phased by the seasonal pattern; HeyMoon.ai Phase 1 starts rise ${RT.first} → ${RT.last} a month, ${Math.round(H.planCfg.conv * 100)}% scale ${TGr.mo.lag} months later at ${vM(H.planCfg.arr_per_scaled[0])} ARRR each, ${Math.round(H.planCfg.churn * 100)}% annual churn of scaled brands; ARRR = last 3 months × 4, as the actual. Inputs in config.yaml.</p></details>`;
+    const head = `<b>${RT.TY} revenue target: ${vM(RT.total)}</b> = Commission ${vM(RT.comm)} (+${Math.round(RT.CT.g * 100)}% on ${RT.TY - 1}${RT.CT.est ? ', Nov–Dec estimated' : ''}; placeholder until the budget) + HeyMoon.ai ${vM(RT.hm)} (${RT.starts} Phase 1 starts, ${RT.first} a month in January rising to ${RT.last}; ${vM(RT.ye.arr)} ARRR by Dec-${Y2}).`;
+    if (TGr.mode !== 'track') return `<div class="plan" style="border-left-color:var(--teal);margin-top:14px">${head} By quarter: ${[0, 1, 2, 3].map(j => 'Q' + (j + 1) + ' ' + vM(q('total', j))).join(' · ')}.${tbl}</div>`;
+    const m = TGr.m, tC = RT.rows.slice(0, m).reduce((a, r) => a + r.comm, 0), tH = RT.rows.slice(0, m).reduce((a, r) => a + r.hm, 0), kJ = k1 - m + 1, aC = sumA(S.rev_legacy.slice(kJ, k1 + 1)), aH = TGr.rev.a;
+    return `<div class="plan" style="border-left-color:var(--ink);margin-top:14px">${head}<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px">${mtTgtCell('Total · year to date (' + m + ' of 12 months)', aC + aH, tC + tH, vM)}${mtTgtCell('Commission · year to date', aC, tC, vM)}${mtTgtCell('HeyMoon.ai · year to date', aH, tH, vM)}</div>${tbl}</div>`; })();
   // ---- red / amber / green (agreed 26 Nov): vs plan where a target exists (HeyMoon.ai 2027 plan pace), otherwise vs last year (HeyMoon.ai: vs previous quarter); hard lines for runway and NRR; grey when the base is under 10 brands
   const RL = mtCol(), SMALL = RL.small_base_brands;
   const ragCmp = (a, b, lower) => { if (a == null || b == null || !b) return null; const d = lower ? (b - a) / Math.abs(b) : (a - b) / Math.abs(b); return d >= 0 ? 'g' : d >= -RL.amber_band ? 'a' : 'r'; };
@@ -1964,17 +2003,17 @@ function renderOverview() {
   const starts = (a, b) => I.nm.filter(br => !H.isDirect(br) && I.sinceK(br) >= a && I.sinceK(br) <= b).length, stC = starts(k0, k1), stP = starts(k0 - n, k1 - n);
   const cacQ = k => { const ks = win(k - 2, k).map(j => S.months[j]), sp = mtSheetSpend(ks), nn = mtCacCount(ks); return (sp != null && nn) ? sp / nn : null; };
   // ---- 2027 plan pace (same funnel as the Investor plan). Before Jan-27: monthly rate needed from the period end to the Dec-27 target vs the actual monthly rate (period, at least 3 months).
-  const TG = H.target(k1), PL = TG.p, TY = TG.TY, yk = +S.months[k1].slice(0, 4), mk = +S.months[k1].slice(5, 7), mLeft = (TY - yk) * 12 + (12 - mk);
+  const TG = H.target(k1), PL = Object.assign({}, TG.p, { starts: TG.ye.starts, scaled: TG.ye.scaled, arr: TG.ye.arr }), TY = TG.TY, yk = +S.months[k1].slice(0, 4), mk = +S.months[k1].slice(5, 7), mLeft = (TY - yk) * 12 + (12 - mk);
   const w = Math.max(n, 3), hw0 = H.at(Math.max(0, k1 - w)), pc = { };
   if (TG.mode === 'track') {
     pc.st = { a: TG.starts.a, t: TG.starts.t, txt: `${vN(TG.starts.a)} of ${vN(Math.round(TG.starts.t))} to date` };
     pc.sc = { a: TG.scaled.a, t: TG.scaled.t, txt: `target ${vN(Math.round(TG.scaled.t))} by now` };
     pc.arr = { a: TG.arr.a, t: TG.arr.t, txt: `target ${vM(TG.arr.t)} by now` };
   } else {
-    const stNeed = PL.starts / 12, stAct = stC / n;
+    const stNeed = TG.need, stAct = stC / n;   // starts: January's ramp target (14-Dec-26)
     const arrNeed = mLeft > 0 && ha.arr ? Math.pow(PL.arr / ha.arr, 1 / mLeft) - 1 : null, arrAct = hw0.arr && ha.arr ? Math.pow(ha.arr / hw0.arr, 1 / w) - 1 : null;
     const scNeed = mLeft > 0 ? (PL.scaled - ha.scaled) / mLeft : null, scAct = (ha.scaled - hw0.scaled) / w;
-    pc.st = { a: stAct, t: stNeed, txt: `${stAct.toFixed(0)}/mo vs ${stNeed.toFixed(0)}/mo needed in ${TY}` };
+    pc.st = { a: stAct, t: stNeed, txt: `${stAct.toFixed(0)}/mo vs ${stNeed.toFixed(0)}/mo needed in Jan-${String(TY).slice(2)}, rising to ${TG.rows[11].starts}` };
     pc.arr = { a: arrAct, t: arrNeed, txt: `${vP(arrAct, 1)}/mo vs ${vP(arrNeed, 1)}/mo needed to reach ${vM(PL.arr)} by Dec-${String(TY).slice(2)}` };
     pc.sc = { a: scAct, t: scNeed, txt: `${scAct >= 0 ? '+' : '−'}${Math.abs(scAct).toFixed(1)}/mo vs +${scNeed == null ? '—' : scNeed.toFixed(1)}/mo needed to reach ${vN(Math.round(PL.scaled))}` };
   }
@@ -2071,8 +2110,9 @@ ${k1 < Lk ? (() => { const hL = H.at(Lk), tL = S.arr_blended ? S.arr_blended[Lk]
  ${strip('Total ARR · ' + lab(k1) + ' · seasonally adjusted', vM(arrT), chg(arrT, arrTL) + ' vs ' + lab(k1 - 12), ragCmp(arrT, arrTL), 'kpis')}
  ${strip('Cash runway · as of ' + (cash.as_of || '—'), runway == null ? '—' : runway.toFixed(1) + ' months', 'cash ' + vM(cash.balance_usd) + ' · burn ' + vM(cash.monthly_burn_usd) + '/mo', ragRunway(runway), 'investor')}
 </div>
+${tgtHtml}
 <div class="cols">
- ${col('hm', 'HeyMoon.ai', 'heymoon', vM(ha.arr) + ' ' + sub('ARR · ' + lab(k1)), chg(ha.arr, hp.arr) + ' vs ' + lab(k1 - 3) + ' · ' + vP(pc.arr.a, 1) + '/mo vs ' + vP(pc.arr.t, 1) + '/mo plan pace', pc.arr.rg, hmSentence,
+ ${col('hm', 'HeyMoon.ai', 'heymoon', vM(ha.arr) + ' ' + sub('ARR · ' + lab(k1)), chg(ha.arr, hp.arr) + ' vs ' + lab(k1 - 3) + ' · ' + (TG.mode === 'track' ? (pc.arr.t ? Math.round(pc.arr.a / pc.arr.t * 100) + '% of the ARRR target by now' : '') : vP(pc.arr.a, 1) + '/mo vs ' + vP(pc.arr.t, 1) + '/mo plan pace'), pc.arr.rg, hmSentence,
    `<thead><tr><th></th><th>Now</th><th title="Phase 1 starts vs the previous period of the same length; the rest vs 3 months (or the quarter) earlier">Change</th><th style="text-align:left">vs ${TY} plan pace</th></tr></thead><tbody>`
    + hrow('Phase 1 starts · ' + cLab, vN(stC), chg(stC, stP, 'n'), pc.st.txt, pc.st.rg)
    + hrow('Scaled brands · ' + lab(k1), vN(ha.scaled), chg(ha.scaled, hp.scaled, 'n'), pc.sc.txt, pc.sc.rg)
@@ -2098,6 +2138,7 @@ ${k1 < Lk ? (() => { const hL = H.at(Lk), tL = S.arr_blended ? S.arr_blended[Lk]
 <p class="sm" style="margin-top:6px">Green = better than the comparison or plan pace; amber = up to 10% worse; red = more than 10% worse. NRR: green 110%+ and not down more than 10 pts on the comparison, amber 100–110% (or 110%+ but down more than 10 pts), red under 100%. Small bases (under 10 brands in either period) get no colour. Runway: green 12+ months, amber 6–12, red under 6.</p></details>
 </div>`;
   root.querySelectorAll('[data-goto]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const b = document.querySelector('#tabs button[data-page="' + a.dataset.goto + '"]'); if (b) b.click(); }));
+  { const tc = root.querySelector('#ov-tgt-csv'); if (tc && tgtRT) tc.addEventListener('click', e => { e.preventDefault(); const u = URL.createObjectURL(new Blob([mtRevTargetCsv(tgtRT)], { type: 'text/csv' })), a = document.createElement('a'); a.href = u; a.download = 'MoonTech ' + tgtRT.TY + ' monthly targets.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); }); }
   { const lt = document.getElementById('ov-latest'); if (lt) lt.addEventListener('click', e => { e.preventDefault(); setPeriod('M:' + M.latest_month); }); }
 }
 
