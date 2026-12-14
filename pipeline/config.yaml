@@ -129,6 +129,7 @@ colours:                                 # V2 2026-12-01 (Kareem): red / amber /
   nrr_green_min: 1.10                    # NRR green at 110%+ ...
   nrr_drop_pts: 0.10                     # ... unless down more than 10 pts on the comparison (then amber); also triggers the "NRR down" attention line
   nrr_amber_min: 1.00                    # NRR amber 100-110%, red under 100%
+  ladder_levels: ["#7FB5C0", "#4CA3B4", "#1F8FA3", "#0E7A8E", "#0B5E6E", "#084B58", "#053842", "#03262D"]   # V2 2026-12-14 (Kareem; Haseeb bug: Right Bite L6 invisible): ROAS ladder level badges L1, L2 ... darker the higher the milestone; levels above the list use the last shade
   runway_green_months: 12                # cash runway green 12+ months
   runway_amber_months: 6                 # amber 6-12 months, red under 6
   gmv_gap_pts: 0.10                      # Commission attention line: revenue growth beats GMV growth by more than 10 pts ...

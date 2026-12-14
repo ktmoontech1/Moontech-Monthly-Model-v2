@@ -701,6 +701,8 @@ const mtRS = () => ((M && M.config && M.config.roas_status) || {});
 const mtInv = () => ((M && M.config && M.config.investor) || {});
 const mtPlanCfg = () => ((M && M.config && M.config.plan) || null);
 // colour and warning rules: pipeline/config.yaml 'colours' (moved from this file 1-Dec-26, Kareem); defaults = the values agreed 26/30 Nov
+// ROAS ladder level badge (14-Dec-26): darker the higher the milestone from receivables, any level (config.yaml colours.ladder_levels)
+const mtLvlCol = n => { const L = (mtCol().ladder_levels) || ['#7FB5C0', '#4CA3B4', '#1F8FA3', '#0E7A8E', '#0B5E6E', '#084B58', '#053842', '#03262D']; return L[Math.max(0, Math.min(L.length, +n || 1) - 1)]; };
 const mtCol = () => Object.assign({ small_base_brands: 10, amber_band: 0.10, nrr_green_min: 1.10, nrr_amber_min: 1.00, nrr_drop_pts: 0.10, runway_green_months: 12, runway_amber_months: 6, gmv_gap_pts: 0.10, gmv_fall: 0.05 }, (M && M.config && M.config.colours) || {});
 const mtPlan = () => mtPlanCfg() || { source: 'plan not configured (config.yaml plan)', q_new_brands: null, margin: 0.5, payback_months: 6, years: {} };
 const mtIsHM = b => !b.hm_excluded && !(mtRS().exclude_from_new_model || []).includes(b.name);
@@ -2478,16 +2480,27 @@ function renderControl() {
   const idf = rv.creator_id_flags.length ? rv.creator_id_flags.map(f => `<li>${esc(f.join(' · '))}</li>`).join('') : '<li class="muted">none</li>';
   const seg = D.roas_brands.filter(b => !b.other_pricing && ['New', 'Existing', 'Reactivated'].includes(b.status)).map(b => `<tr><td>${esc(b.name)}${b.migrated ? '<span class="tag">migrated</span>' : ''}</td><td>${fmt.month(b.since)}</td><td>${b.level}</td><td>${fmt.moneyFull(b.paid_to_latest)}</td><td><span class="sw ${b.tier === 'Small' ? 's' : b.tier === 'Medium' ? 'm' : 'l'}"></span>${b.tier || '—'}</td><td class="muted">${b.status}</td></tr>`).join('');
   const plugMax = Math.max(...S.rev_plug.map(Math.abs));
-  // Adjustment indicator (per month): PnL Sales − ROAS ladder billing − ROAS spotted in merchant = commission/legacy revenue in the P&L
-  const adjCols = MT_ADJ.m.map((mm, i) => `<th>${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+mm - 1]}</th>`).join('') + '<th>YTD</th>';
-  const adjRow = (label, arr, klass = '') => `<tr class="${klass}"><td style="text-align:left">${label}</td>${arr.map(v => '<td>' + fmt.money(v) + '</td>').join('')}<td><b>${fmt.money(arr.reduce((a, b) => a + b, 0))}</b></td></tr>`;
-  const adjTable = `<table class="t dense fit"><thead><tr><th style="text-align:left">USD</th>${adjCols}</tr></thead><tbody>`
-    + adjRow('P&amp;L Sales (incl. ROAS)', MT_ADJ.pnl, 'tot')
-    + adjRow('− ROAS ladder billing', MT_ADJ.billing, 'sub')
-    + adjRow('= Commission in P&amp;L', MT_ADJ.ind, 'tot')
-    + (MT_ADJ.tracked ? adjRow('− Commission tracked (named merchants)', MT_ADJ.tracked, 'sub') : '')
-    + (MT_ADJ.tracked ? adjRow('= Adjustment', MT_ADJ.adj, 'tot') : '')
-    + `<tr class="sub2"><td style="text-align:left" class="muted">memo: ROAS brands still in merchant tracking (not counted as commission)</td>${MT_ADJ.spotted.map(v => '<td class="muted">' + fmt.money(v) + '</td>').join('')}<td class="muted">${fmt.money(MT_ADJ.spotted.reduce((a, b) => a + b, 0))}</td></tr>`
+  // Adjustment table (14-Dec-26, Kareem option A; Haseeb: was a static Jan–Aug bake): every 2026 month to the update month from the build,
+  // with P&L Sales read live from the 2026 Model P&L sheet when it loads, so a P&L fix shows at once. Commission tracked by client and
+  // HeyMoon.ai billing are the data-pack figures (they change at the next build). Same Adjustment as the KPI, Financials and revenue-split views.
+  const adjK = S.months.map((m, k) => m.startsWith(S.months[L()].slice(0, 4)) ? k : -1).filter(k => k >= 0);
+  const LP = window.MT_PNL_SALES, livePnl = k => { if (!LP) return null; const mi = +S.months[k].slice(5, 7) - 1, ix = LP.months.indexOf(mi); return ix >= 0 && LP.sales[ix] != null ? LP.sales[ix] : null; };
+  const pnlB = adjK.map(k => S.rev_total[k] || 0), bufA = adjK.map(k => (S.rev_total[k] || 0) - ((RAW.base.series.rev_total || [])[k] || 0));   // Ounass buffer added back, as in the header setting
+  const pnlL = adjK.map((k, i) => { const v = livePnl(k); return v == null ? pnlB[i] : v + bufA[i]; });
+  const roasA = adjK.map(k => S.rev_roas[k] || 0), othA = adjK.map(k => (S.rev_other || [])[k] || 0), namedA = adjK.map(k => S.rev_named[k] || 0);
+  const commA = pnlL.map((v, i) => v - roasA[i] - othA[i]), adjA = commA.map((v, i) => v - namedA[i]), chg = pnlL.map((v, i) => v - pnlB[i]), anyChg = chg.some(v => Math.abs(v) >= 1);
+  const adjCols = adjK.map(k => `<th>${fmt.month(S.months[k]).slice(0, 3)}</th>`).join('') + '<th>YTD</th>';
+  const adjRow = (label, arr, klass = '', f = fmt.money) => `<tr class="${klass}"><td style="text-align:left">${label}</td>${arr.map(v => '<td>' + f(v) + '</td>').join('')}<td><b>${f(arr.reduce((a, b) => a + b, 0))}</b></td></tr>`;
+  const pctRow = `<tr class="sub2"><td style="text-align:left" class="muted">Adjustment as % of P&amp;L Sales</td>${adjA.map((v, i) => { const r = pnlL[i] ? v / pnlL[i] : null, hi = r != null && Math.abs(r) > 0.05; return '<td class="muted"' + (hi ? ' style="color:#B07218;font-weight:600"' : '') + '>' + (r == null ? '—' : (r * 100).toFixed(0) + '%') + '</td>'; }).join('')}<td class="muted">${(() => { const a = adjA.reduce((x, y) => x + y, 0), b = pnlL.reduce((x, y) => x + y, 0); return b ? (a / b * 100).toFixed(1) + '%' : '—'; })()}</td></tr>`;
+  const adjTable = `<div class="muted small" style="margin-bottom:6px">${LP ? 'P&amp;L Sales: <b>live</b> from the 2026 Model P&amp;L sheet' + (anyChg ? ' (changed since the data pack: see the last row)' : ' (same as the data pack)') : 'P&amp;L Sales: data pack (live sheet not loaded yet)'} · commission tracked and HeyMoon.ai billing: data pack ${fmt.month(M.latest_month)}</div>`
+    + `<table class="t dense fit"><thead><tr><th style="text-align:left">USD</th>${adjCols}</tr></thead><tbody>`
+    + adjRow('P&amp;L Sales', pnlL, 'tot')
+    + adjRow('− HeyMoon.ai billing (ROAS ladder)', roasA, 'sub')
+    + (othA.some(v => v) ? adjRow('− Other pricing', othA, 'sub') : '')
+    + adjRow('= Commission in P&amp;L', commA, 'tot')
+    + adjRow('− Commission tracked (named merchants)', namedA, 'sub')
+    + adjRow('= Adjustment', adjA, 'tot') + pctRow
+    + (anyChg ? adjRow('memo: P&amp;L Sales change since the data pack', chg, 'sub2') : '')
     + '</tbody></table>';
   // ---- health checklist: build-time flags (pipeline) + live-source checks (browser)
   const Lk_ = L();
@@ -2575,7 +2588,7 @@ function renderControl() {
     </div>
     <div class="card" style="margin-top:16px"><p class="eyebrow">Invoicing adjustment · commission</p><h3 class="h3">P&amp;L Sales − ROAS billing − commission tracked = Adjustment</h3>
       <div class="tblwrap">${adjTable}</div>
-      <div class="note">Computed, not read: the Adjustment is P&amp;L Sales less ROAS ladder billing less the commission revenue tracked by named merchant. It is the same Adjustment shown on the KPI, Financials and revenue-split views. The merchant export's own "Adjustment" line is ignored.</div></div>
+      <div class="note">Computed, not read: P&amp;L Sales less HeyMoon.ai billing less the commission revenue tracked by named merchant. P&amp;L Sales is read live from the 2026 Model P&amp;L sheet on every load, so a P&amp;L correction shows here at once; the other lines and the Adjustment on the KPI, Financials and revenue-split views move at the next data pack. Amber above 5% of Sales. Ounass buffer as set in the header (added back on provisional months by default). The merchant export's own "Adjustment" line is ignored.</div></div>
     <div class="grid g2" style="margin-top:16px">
       <div class="card"><p class="eyebrow">Review lists</p>
         <h3 class="h3">New or unknown merchant names</h3><ul class="plain">${newNames}</ul>
@@ -2944,7 +2957,7 @@ function renderSegmentation() {
     let t = '<div class="lad-scroll"><table class="lad"><thead><tr><th class="txt">Client</th><th>Mo.</th><th>Level</th><th>1→2</th><th>2→3</th><th>3→4</th>' + mCols.map(m => '<th>' + m.label + '</th>').join('') + '<th>Total</th><th>ARPA</th><th class="txt">Status</th><th class="txt">Churn month</th></tr></thead><tbody>';
     rows.forEach(r => {
       t += '<tr' + (r.dropped ? ' class="dropped"' : '') + '><td class="txt"><div class="cwrap">' + avatar(r.brand) + '<div><div class="cname">' + esc2(r.brand) + (r.onHold ? ' <span class="tag">on hold</span>' : '') + '</div><div class="cstart">since ' + (r.since || '—') + '</div></div></div></td>'
-        + '<td>' + r.moActive + '</td><td><span class="lvl lvl' + r.level + '">' + (r.level ? 'L' + r.level : 'CPL') + '</span></td>'
+        + '<td>' + r.moActive + '</td><td><span class="lvl lvl' + r.level + '"' + (r.level ? ' style="background:' + mtLvlCol(r.level) + '"' : '') + '>' + (r.level ? 'L' + r.level : 'CPL') + '</span></td>'
         + '<td>' + step(r.ramp[0]) + '</td><td>' + step(r.ramp[1]) + '</td><td>' + step(r.ramp[2]) + '</td>'
         + r.grid.map(v => v == null ? '<td></td>' : '<td><span class="schip t' + tierOf(v) + '">' + inum(v) + '</span></td>').join('')
         + '<td><b>' + money(r.total) + '</b></td><td class="arpa-big" title="' + esc2(r.basis) + '">' + money(r.arpa) + '</td>'
@@ -3260,6 +3273,7 @@ function renderSegmentation() {
   async function init() {
     setMsg('<div class="loading">Loading the 2026 P&L from the live sheet…</div>');
     try { const res = await fetch(PNL_SOURCE); if (!res.ok) throw new Error('HTTP ' + res.status); const txt = await res.text(); await mtWaitCut(); const parsed = parsePnl(parseCSV(txt)); render(parsed);
+      try { const sl = parsed.lines.find(l => /^sales$/i.test(l.label)); window.MT_PNL_SALES = sl ? { months: parsed.months, sales: sl.values } : null; if (typeof renderControl === 'function' && M) renderControl(); } catch (e2) { console.error(e2); }
       const sales = parsed.lines.find(l => /^sales$/i.test(l.label)); const vals = sales ? sales.values.filter(v => v != null) : []; mtLiveReport('pnl', { ok: true, months: parsed.months.length, salesLatest: vals.length ? vals[vals.length - 1] : null }); }
     catch (e) { mtLiveReport('pnl', { ok: false, err: String(e && e.message || e) }); setMsg('<b>Live data problem.</b> Could not load the 2026 Model P&L sheet (' + esc2(String(e && e.message || e)) + '). Open this page over the web (the published sheet must be reachable from the browser).'); }
   }

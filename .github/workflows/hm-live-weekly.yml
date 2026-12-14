@@ -7,6 +7,7 @@ name: HeyMoon.ai live snapshot (weekly)
 on:
   schedule:
     - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+    - cron: '0 9 * * 1'   # backup (14-Dec-26): GitHub can delay or drop scheduled runs; skips itself if today's snapshot exists
   workflow_dispatch: {}
 
 permissions:
@@ -23,18 +24,28 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Skip the backup run if today's snapshot already exists
+        id: skip
+        run: |
+          d=$(python3 -c "import json;print(((json.load(open('data.json')).get('headline') or {}).get('live') or {}).get('snapshot_at','')[:10])")
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$d" = "$(date -u +%F)" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "Snapshot already taken today ($d)"; fi
       - uses: actions/setup-python@v5
+        if: steps.skip.outputs.skip != '1'
         with:
           python-version: '3.12'
       - name: Install Playwright
+        if: steps.skip.outputs.skip != '1'
         run: |
           pip install playwright==1.* pyyaml
           python -m playwright install --with-deps chromium
       - name: Snapshot headline.live from the live ROAS ladder
+        if: steps.skip.outputs.skip != '1'
         run: python pipeline/snapshot.py --live --wait 120
       - name: Manifest
+        if: steps.skip.outputs.skip != '1'
         run: find . -type f ! -path './.git/*' ! -name MANIFEST.sha256 | sort | xargs sha256sum > MANIFEST.sha256
       - name: Commit (data.json headline.live, preview.html, MANIFEST.sha256 only)
+        if: steps.skip.outputs.skip != '1'
         run: |
           git config user.name "moontech-live-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -45,6 +56,7 @@ jobs:
           git commit -m "Weekly HeyMoon.ai live snapshot, headline.live only (bot; exception agreed by Kareem, 9-Dec)"
           git push
       - name: Rebuild GitHub Pages
+        if: steps.skip.outputs.skip != '1'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
