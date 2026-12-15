@@ -637,7 +637,7 @@ function barChart(el, cfg) {
   for (let i = 0; i < n; i++) { let pos = 0, neg = 0; series.forEach(s => { const v = s.values[i] || 0; if (stacked) { v >= 0 ? pos += v : neg += v; } else { mx = Math.max(mx, v); mn = Math.min(mn, v); } }); if (stacked) { mx = Math.max(mx, pos); mn = Math.min(mn, neg); } }
   lines.forEach(l => l.values.forEach(v => { if (v != null) { mx = Math.max(mx, v); mn = Math.min(mn, v); } }));
   if (minVal != null) mn = Math.min(mn, minVal);
-  mx = niceMax(mx); mn = mn < 0 ? -niceMax(-mn) : 0;
+  mx = (cfg.max != null && cfg.max >= mx) ? cfg.max : niceMax(mx); mn = mn < 0 ? -niceMax(-mn) : 0;   // cfg.max (optional): caller-set axis top so ticks land on round steps (CAC page, 15-Dec-26)
   const y = v => pt + ih - (v - mn) / (mx - mn) * ih, bw = iw / n, barW = Math.min(cfg.width ? 40 : 24, bw * 0.62);
   let g = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="aspect-ratio:${W}/${H}">`;
   const ticks = cfg.ticks || 4; g += '<g class="grid">';
@@ -656,7 +656,7 @@ function barChart(el, cfg) {
     if (i % labelEvery === 0 || n <= 14) g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>`;
   }
   lines.forEach(l => { let d = ''; l.values.forEach((v, i) => { if (v == null) return; const cx = pl + bw * i + bw / 2; d += (d ? 'L' : 'M') + cx + ',' + y(v); }); g += `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${l.dash ? ' stroke-dasharray="4 4"' : ''}/>`;
-    const li = l.values.map((v, i) => v == null ? -1 : i).filter(i => i >= 0).pop(); if (li != null && li >= 0) g += `<circle cx="${pl + bw * li + bw / 2}" cy="${y(l.values[li])}" r="4" fill="${l.color}" stroke="var(--card)" stroke-width="2"/>`; });
+    const li = l.values.map((v, i) => v == null ? -1 : i).filter(i => i >= 0).pop(); if (!l.noDot && li != null && li >= 0) g += `<circle cx="${pl + bw * li + bw / 2}" cy="${y(l.values[li])}" r="4" fill="${l.color}" stroke="var(--card)" stroke-width="2"/>`; });
   g += `<g class="axis"><line x1="${pl}" x2="${W - pr}" y1="${y(0)}" y2="${y(0)}"/></g>`;
   for (let i = 0; i < n; i++) g += `<rect class="hit" data-i="${i}" x="${pl + bw * i}" y="${pt}" width="${bw}" height="${ih}"/>`;
   g += '</svg>'; el.innerHTML = g;
@@ -3115,8 +3115,11 @@ function renderSegmentation() {
   }
   function onYear(parsed, arr, year) { const out = Array(12).fill(null); parsed.months.forEach((mm, i) => { if (mm.y === year) out[mm.m - 1] = arr[i]; }); return out; }
   function cacForYear(parsed, year) {
-    const side = s => ({ cost: onYear(parsed, s.costUSD, year), count: onYear(parsed, s.count, year), cats: s.cats.map(c => ({ name: c.name, usd: onYear(parsed, c.usd, year) })), sheetCAC: s.sheetCAC ? onYear(parsed, s.sheetCAC, year) : null });
-    return { merchant: side(parsed.merchant), creator: side(parsed.creator), asOf: parsed.subtitle, years: [...new Set(parsed.months.map(mm => mm.y))].sort() };
+    const side = s => ({ cost: onYear(parsed, s.costUSD, year), count: onYear(parsed, s.count, year), cats: s.cats.map(c => ({ name: c.name, usd: onYear(parsed, c.usd, year) })), excluded: s.excluded || [], sheetCAC: s.sheetCAC ? onYear(parsed, s.sheetCAC, year) : null });
+    // 15-Dec-26: clean source line (the sheet's subtitle repeats the AED rate and ends in stray "|"): source name + months covered (cut at the update date)
+    const src = (String(parsed.subtitle || '').match(/source:\s*([^|]+)/i) || [])[1], mo = parsed.months, ml = mm => MONTH_NAMES[mm.m - 1] + '-' + String(mm.y).slice(2);
+    const asOf = 'Source: ' + (src ? src.trim() + ' (CAC sheet)' : 'CAC sheet') + (mo.length ? ', ' + ml(mo[0]) + ' to ' + ml(mo[mo.length - 1]) : '') + '.';
+    return { merchant: side(parsed.merchant), creator: side(parsed.creator), asOf, years: [...new Set(parsed.months.map(mm => mm.y))].sort() };
   }
   async function fetchCacSheet() { const res = await fetch(CAC_SOURCE); if (!res.ok) throw new Error('HTTP ' + res.status); return parseCacSheet(parseCSV(await res.text())); }
 
@@ -3124,6 +3127,7 @@ function renderSegmentation() {
   const money = v => (v == null || isNaN(v)) ? '—' : (v < 0 ? '-$' : '$') + Math.round(Math.abs(v)).toLocaleString('en-US');
   const inum = v => (v == null || isNaN(v)) ? '—' : Math.round(v).toLocaleString('en-US');
   const sumN = a => a.reduce((x, y) => x + (y || 0), 0);
+  const fmtKey = k => { const [y, mm] = String(k).split('-'); return MONTH_NAMES[+mm - 1] + '-' + y.slice(2); };   // '2026-09' → 'Sep-26'
 
   let PARSED = null, cacYear = null;
 
@@ -3140,21 +3144,33 @@ function renderSegmentation() {
     let t = '<div class="tblwrap"><table class="t dense fit"><thead><tr><th style="text-align:left">Month</th><th>Acq. cost</th><th>' + unit + '</th><th>CAC</th></tr></thead><tbody>';
     months.forEach(m => { const v = perCac(m); t += '<tr><td style="text-align:left">' + MONTH_NAMES[m] + '-' + String(cacYear).slice(2) + '</td><td>' + (side.cost[m] != null ? money(side.cost[m]) : '<span class="muted">—</span>') + '</td><td>' + (side.count[m] != null ? inum(side.count[m]) : '<span class="muted">—</span>') + '</td><td>' + (v != null ? money(v) : '<span class="muted">n/a</span>') + '</td></tr>'; });
     t += '<tr class="tot"><td style="text-align:left">Blended YTD</td><td>' + money(costSum) + '</td><td>' + inum(cntSum) + '</td><td>' + money(blended) + '</td></tr></tbody></table></div>';
-    // category breakdown
+    // category breakdown (15-Dec-26: $k so 11 months fit; months left out of CAC spend (config cac.exclude_categories up to cac.exclude_until) shown grey and kept out of YTD and Share, so shares add to 100% and YTD matches acquisition cost)
     let cat = '';
     const cats = (side.cats || []).filter(k => months.some(m => k.usd[m]));
     if (cats.length) {
+      const nz = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const cc = ((typeof M !== 'undefined' && M && M.config && M.config.cac) || {}), exN = (side.excluded || []).map(nz), until = cc.exclude_until || '2026-09';
+      const isEx = (k, m) => exN.includes(nz(k.name)) && (cacYear + '-' + String(m + 1).padStart(2, '0')) <= until;
+      const kf = v => (v / 1e3).toFixed(1);   // $ thousands, one decimal
+      let anyEx = false;
       const ytdTotal = sumN(months.map(m => side.cost[m]));
-      cat = '<div class="tblwrap" style="margin-top:12px"><table class="t dense fit"><thead><tr><th style="text-align:left">Category</th>' + months.map(m => '<th>' + MONTH_NAMES[m].slice(0, 1) + '</th>').join('') + '<th>YTD</th><th>Share</th></tr></thead><tbody>';
-      cats.forEach(k => { const y = sumN(k.usd.filter((_, m) => m <= li)); cat += '<tr><td style="text-align:left">' + esc2(k.name) + '</td>' + months.map(m => '<td>' + (k.usd[m] ? money(k.usd[m]) : '<span class="muted">—</span>') + '</td>').join('') + '<td><b>' + money(y) + '</b></td><td>' + (ytdTotal ? (100 * y / ytdTotal).toFixed(0) + '%' : '—') + '</td></tr>'; });
-      cat += '</tbody></table></div>';
+      cat = '<style>table.cact th,table.cact td{padding:5px 3px;font-size:11.5px;letter-spacing:0}table.cact th:first-child,table.cact td:first-child{padding-left:8px}</style><div class="tblwrap" style="margin-top:14px"><table class="t dense fit cact"><thead><tr><th style="text-align:left">Category · $k</th>' + months.map(m => '<th>' + MONTH_NAMES[m].slice(0, 1) + '</th>').join('') + '<th>YTD</th><th>Share</th></tr></thead><tbody>';
+      cats.forEach(k => { const y = sumN(months.map(m => isEx(k, m) ? 0 : k.usd[m]));
+        cat += '<tr><td style="text-align:left;min-width:92px">' + esc2(k.name) + '</td>' + months.map(m => { const v = k.usd[m]; if (!v) return '<td><span class="muted">—</span></td>'; if (isEx(k, m)) { anyEx = true; return '<td><span class="muted" style="text-decoration:line-through" title="Left out of CAC spend">' + kf(v) + '</span></td>'; } return '<td>' + kf(v) + '</td>'; }).join('')
+          + '<td><b>' + (y ? kf(y) : '<span class="muted">—</span>') + '</b></td><td>' + (ytdTotal ? (100 * y / ytdTotal).toFixed(0) + '%' : '—') + '</td></tr>'; });
+      cat += '<tr class="tot"><td style="text-align:left">Total</td>' + months.map(m => '<td>' + (side.cost[m] ? kf(side.cost[m]) : '<span class="muted">—</span>') + '</td>').join('') + '<td>' + kf(ytdTotal) + '</td><td>100%</td></tr>';
+      cat += '</tbody></table></div>' + (anyEx ? '<div class="note">Struck through: ' + esc2(side.excluded.join(', ')) + ' up to ' + fmtKey(until) + ', left out of CAC spend (investor events). YTD and Share count spend in CAC only.</div>' : '');
     }
+    // 15-Dec-26: chart titled and sized by its content (the fixed 190px box let the chart run into the table at narrower widths or when zoomed)
+    const lgd = '<div class="small muted" style="display:flex;gap:16px;margin:2px 0 4px"><span><i style="display:inline-block;width:10px;height:10px;background:' + color + ';margin-right:6px;vertical-align:-1px"></i>CAC by month</span>'
+      + (blended != null ? '<span><i style="display:inline-block;width:14px;border-top:2px dashed var(--ink-3);margin-right:6px;vertical-align:3px"></i>Blended YTD ' + money(blended) + '</span>' : '') + '</div>';
     return { html: '<div class="card"><p class="eyebrow">' + label + ' CAC · ' + cacYear + (li >= 0 ? ' · Jan–' + MONTH_NAMES[li] : '') + '</p>'
       + '<div class="grid g3" style="margin:4px 0 12px"><div><div class="eyebrow">Blended CAC</div><div class="hero" style="font-size:26px">' + money(blended) + '</div></div>'
       + '<div><div class="eyebrow">' + unit + '</div><div class="hero" style="font-size:26px">' + inum(cntSum) + '</div></div>'
       + '<div><div class="eyebrow">Acquisition cost</div><div class="hero" style="font-size:26px">' + money(costSum) + '</div></div></div>'
-      + '<div class="chart" id="' + chartId + '" style="height:190px"></div>' + t + cat + '</div>',
-      chartId, months, perCac, color };
+      + '<p class="eyebrow" style="margin:6px 0 0">CAC per ' + unit.replace(/^New /i, 'new ').replace(/s$/, '') + ', by month</p>' + lgd
+      + '<div class="chart" id="' + chartId + '" style="margin-bottom:18px"></div>' + t + cat + '</div>',
+      chartId, months, perCac, color, blended };
   }
 
   function renderCac() {
@@ -3170,7 +3186,11 @@ function renderSegmentation() {
       + '<div class="grid g2">' + m.html + c.html + '</div>';
     // draw charts with the outer barChart if available
     [m, c].forEach(side => { const el = document.getElementById(side.chartId); if (!el || typeof barChart !== 'function') return;
-      barChart(el, { labels: side.months.map(mm => MONTH_NAMES[mm]), series: [{ name: 'CAC', color: side.color, values: side.months.map(side.perCac) }], kind: 'money', height: 190, labelEvery: 1 }); });
+      // 15-Dec-26: axis top and step chosen here so every label sits on a round step ($2k, $4k…; was $2.5k gridlines labelled $3k, $8k)
+      const vals = side.months.map(side.perCac), hi = Math.max(0, side.blended || 0, ...vals.filter(v => v != null));
+      let step = 1; if (hi > 0) { const p = Math.pow(10, Math.floor(Math.log10(hi))); step = [p / 10 * 2, p / 10 * 5, p, 2 * p, 5 * p].find(s => hi / s <= 5) || 10 * p; }
+      const top = Math.max(step, Math.ceil(hi / step) * step);
+      barChart(el, { labels: side.months.map(mm => MONTH_NAMES[mm]), series: [{ name: 'CAC', color: side.color, values: vals }], lines: side.blended != null ? [{ name: 'Blended YTD', color: 'var(--ink-3)', dash: true, noDot: true, values: side.months.map(() => side.blended) }] : [], kind: 'money', height: 190, labelEvery: 1, max: top, ticks: Math.round(top / step) }); });
     root.querySelectorAll('#cac-year button').forEach(b => b.addEventListener('click', () => { cacYear = +b.dataset.cy; try { localStorage.setItem('mm.cacYear', cacYear); } catch (e) {} renderCac(); }));
   }
   function setCacMsg(msg) { const root = document.getElementById('page-cac'); if (root) root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">07 · CAC</p><h1 class="h2">Acquisition cost</h1></div></div><div class="card">' + msg + '</div>'; }
