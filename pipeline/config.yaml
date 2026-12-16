@@ -32,7 +32,7 @@ cac:                                     # V2 2026-11-17 (Kareem): source = live
   fallback: none                         # no fallback: a month without spend shows CAC as —
   exclude_categories: ["Marketing Events"]   # V2 2026-11-25/26 (Kareem; confirmed by the CAC sheet owner): Marketing Events up to Sep-26 were investor-acquisition events (excluded, per Haneen); from Oct-26 they are client-acquisition marketing (included)
   exclude_until: "2026-09"
-  carry_forward: {"2026-11": "2026-10"}  # V2 2026-12-14 (Kareem): placeholder, Nov-26 merchant and creator spend and new creators = Oct-26 until the CAC sheet has Nov (the sheet wins once entered); remove then
+  # carry_forward removed 2026-12-16 (Kareem): the CAC sheet has Nov-26 (merchant $20,705, 8 new; creator $9,573, 12 new), final. Re-add {"YYYY-MM": source month} only as a placeholder when the sheet lags.
 
 investor:                                # V2 page settings (agreed with Kareem 16-17 Nov 2026); index.html reads these
   raise_text: '<b>Raising $2M at a $20M post-money valuation</b> to scale HeyMoon.ai.'   # V2 2026-12-09 (Kareem): Investor page funding line (page, download, PDF); blank '' hides it
