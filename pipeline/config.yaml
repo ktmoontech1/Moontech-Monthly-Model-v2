@@ -93,7 +93,8 @@ creator_id_checks:                       # [S4 rule 6]
 arr:                                     # [§10.1]
   window_months: 3
   roas_multiplier: 4                     # ROAS ARR = last 3 months x 4 (no seasonality)
-  seasonality_weights_rule: "average monthly share of legacy revenue over the last 2 full calendar years; recalc each January"
+  commission_seasonally_adjusted: false  # V2 2026-12-17 (Kareem, management): Commission ARRR = last 3 months x 4, no seasonal adjustment (was true: each month ÷ its seasonality weight)
+  seasonality_weights_rule: "(not used for ARRR while commission_seasonally_adjusted is false; still used for Commission target phasing, segment ARPA and the 2026 annualised figure) average monthly share of legacy revenue over the last 2 full calendar years; recalc each January"
   provisional_months_handling: OPEN      # D1: "estimate" or "lag" (decision pending)
 
 churn:                                   # [§10.3]

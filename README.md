@@ -78,7 +78,7 @@ Locked inputs that never change month to month:
   ROAS incl. Jetour. Size: margin on paid ÷ CAC — <1× Small, 1–2× Medium, >2× Large. Segments from
   `roas_segments.csv` (unmapped = SME · U.D).
 - ARPA, churn split, pilot outcomes: see `CHANGES_V2.md` (Locked decisions).
-- ARR = last 3 months, seasonality-adjusted, × 4 (engine §10). Investor set (`computeInvestor()` in `index.html`)
+- ARRR = last 3 months × 4 for both businesses, no seasonal adjustment (17-Dec-26, management; `config.yaml arr.commission_seasonally_adjusted: false`; was seasonality-adjusted, engine §10). Investor set (`computeInvestor()` in `index.html`)
   follows Kareem's Investor Metrics file; New Model growth = last 3 months vs prior 3.
 - Creator: Active = avg ≥ 5 net orders/month over the last 12 months (or since first order) and an order in the last
   6 months; New / Existing / Churned / Reactivated / Emerging from that; Major = annualised ≥ 5,000 (exit < 2,500).

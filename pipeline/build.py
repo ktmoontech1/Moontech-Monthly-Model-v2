@@ -251,8 +251,11 @@ def build_dataset(E, ctl):
             if lo <= q <= hi: ar.append({'name': b, 'months': q})
         S['at_risk_roas'].append(ar)
     # ARR + ARPA
+    # V2 2026-12-17 (Kareem, management): Commission ARRR = last 3 months x 4, no seasonal adjustment (config arr.commission_seasonally_adjusted:
+    # false). true restores the 3-month seasonally adjusted run rate (E.legacy_runrate, which the reference checks CF24/CF25 still use).
+    ADJ = bool((cfg.get('arr') or {}).get('commission_seasonally_adjusted', True))
     arr_r = [E.roas_arr(k) if k >= 2 else None for k in range(NM)]
-    arr_l = [E.legacy_runrate(k) if k >= 2 else None for k in range(NF)]
+    arr_l = [(E.legacy_runrate(k) if ADJ else sum(E.legacy[j] for j in range(k - 2, k + 1)) * 4) if k >= 2 else None for k in range(NF)]
     S['arr_roas'] = arr_r; S['arr_legacy'] = arr_l
     S['arr_blended'] = [(arr_r[k] + arr_l[k]) if k >= 2 else None for k in range(NF)]
     # V2 2026-11-18 (Kareem): ARPA = ARR of the group ÷ customers in the group that paid >= arpa.min_paid_3m_usd in the same 3 months
@@ -289,6 +292,7 @@ def build_dataset(E, ctl):
             # blended numerator = headline company ARR (incl. unallocated commission), so blended ARPA = ARR ÷ paying customers (18 Nov 2026)
             arpa['blended'][k] = S['arr_blended'][k] / (tot_n + n) if (tot_n + n) and S['arr_blended'][k] is not None else None; arpa_n['blended'][k] = tot_n + n
             er, en = leg_named_arr(k, ['Enterprise'])
+            if not ADJ: er = sum(S['rev_leg_seg']['Enterprise'][j] or 0 for j in range(k - 2, k + 1)) * 4   # same basis as headline ARRR (17-Dec-26)
             d = tot_n + n - en
             arpa['blended_ex_ent'][k] = (S['arr_blended'][k] - er) / d if d and S['arr_blended'][k] is not None else None; arpa_n['blended_ex_ent'][k] = d
     S['arpa'] = arpa; S['arpa_n'] = arpa_n

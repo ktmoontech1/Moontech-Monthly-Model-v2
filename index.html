@@ -1051,6 +1051,7 @@ function computeInvestor() {
 
 /* ---- ARPA: one definition across the model (agreed 16 Nov 2026).
    ARPA = ARR ÷ customers that paid at least $250 in the same 3 months as the ARR. Blended ARR includes unallocated commission.
+   17-Dec-26 (Kareem, management): Commission ARRR = last 3 months × 4, no seasonal adjustment (config arr.commission_seasonally_adjusted); segment ARPA keeps its own seasonal run rate.
    HeyMoon.ai: ARR = last 3 months × 4, active brands per month (first payment to churn / refund month). Tiers use the brand's current tier. */
 function mtTierOf(b, cacSL) { if (b.tier && ['Small', 'Medium', 'Large'].includes(b.tier)) return b.tier; if (!cacSL) return null; const x = (b.paid_to_latest || 0) * 0.5 / cacSL; return x < 1 ? 'Small' : x < 2 ? 'Medium' : 'Large'; }
 function mtKeptPaid(b, ks, k) { if (!b.paid_monthly) return ks.reduce((x, j) => x + (b.monthly[j] || 0), 0);
@@ -1074,7 +1075,8 @@ function arpaAt(k, cacSL) {   // ARPA = ARR ÷ customers that paid >= arpa.min_p
   const [hmArr, hmN] = grp(() => true); put('ROAS', hmArr, hmN);
   TIERS.forEach(t => { const [a2, n2] = grp(b => mtTierOf(b, cacSL) === t); put(t, a2, n2); });
   put('blended', S.arr_blended ? S.arr_blended[k] : null, legN + hmN);
-  put('blended_ex_ent', (S.arr_blended && segArr('Enterprise') != null) ? S.arr_blended[k] - segArr('Enterprise') : null, legN + hmN - segN('Enterprise'));
+  const entArr = (M.config && M.config.arr && M.config.arr.commission_seasonally_adjusted === false && S.rev_leg_seg) ? sum(ks.map(j => S.rev_leg_seg.Enterprise[j])) * 4 : segArr('Enterprise');   // same basis as headline ARRR (17-Dec-26)
+  put('blended_ex_ent', (S.arr_blended && entArr != null) ? S.arr_blended[k] - entArr : null, legN + hmN - segN('Enterprise'));
   return o;
 }
 
@@ -1277,7 +1279,7 @@ function renderInvestorLive() {
   T += R('Payback', c.payback, fmt.mo, gx(c.payback, p.payback), 'g', true, asOf, pye.payback, py5.payback, `CAC ÷ monthly gross profit per brand (ARPA × ${fmt.pct(NM_MARGIN, 0)} ÷ 12); growth vs. ${m3} (${fmt.mo(p.payback)}).`, m3);
   T += R('Gross margin', NM_MARGIN, pct0, null, 'na', false, asOf, mtPlan().margin, mtPlan().margin, `50% assumed, as creator payouts are not yet tracked by brand; set below blended contribution margin (${fmt.pct(ttm.legacy_margin_ttm, 1)}, revenue less creator payouts, TTM).`);
   T += SEC('Total company');
-  T += R('ARR', tArr, fm, gx(tArr, tArrP), 'g', false, asOf, null, null, `3-month run-rate to ${asOf}: commission seasonality-adjusted + HeyMoon.ai × 4, Ounass buffer added back on unconfirmed months (${prov.length ? prov.map(fmt.month).join(', ') : 'none'}); growth vs. ${y1}. Of which Commission ${fmt.money(tArrL)} (${fmt.pctS(gx(tArrL, tArrLP), 0)} YoY) and HeyMoon.ai ${fmt.money(c.arr)}.`, y1);
+  T += R('ARR', tArr, fm, gx(tArr, tArrP), 'g', false, asOf, null, null, `3-month run-rate to ${asOf}: Commission and HeyMoon.ai last 3 months × 4 (no seasonal adjustment), Ounass buffer added back on unconfirmed months (${prov.length ? prov.map(fmt.month).join(', ') : 'none'}); growth vs. ${y1}. Of which Commission ${fmt.money(tArrL)} (${fmt.pctS(gx(tArrL, tArrLP), 0)} YoY) and HeyMoon.ai ${fmt.money(c.arr)}.`, y1);
   T += R('YTD revenue', tY, fm, gx(tY, tYP), 'g', false, asOf, null, null, `Revenue Jan–${asOf} vs. the same months of ${+S.months[Lk].slice(0, 4) - 1}, Ounass buffer added back.`, 'Jan–' + y1);
   T += SEC('Cash');
   const cD = esc(cash.as_of || '—');
@@ -1490,7 +1492,7 @@ function renderInvestorLive() {
 </div></div>
 <div id="inv-plan">${pathSec}</div>
 <details id="inv-defs"><summary>Definitions and notes</summary><dl>
-<dt>ARR</dt><dd>Annualised revenue run rate: revenue in the last 3 months × 4. HeyMoon.ai is priced per campaign. Total ARR is adjusted for seasonality using 2024–25 monthly weights.</dd>
+<dt>ARR</dt><dd>Annualised revenue run rate: revenue in the last 3 months × 4, for both businesses, with no seasonal adjustment. HeyMoon.ai is priced per campaign. Commission is seasonal (November is its strongest month), so its run rate moves with the season.</dd>
 <dt>Dates</dt><dd>Updated monthly. Snapshots are as at ${dAs}; NRR, upgrade rate and unit economics use the latest complete quarter (${qN}). Trend lines show direction month by month (${mFirst} to ${mLast}), or by quarter, without a scale.</dd>
 <dt>ARR growth</dt><dd>${qN} run rate vs ${qP} run rate (each quarter's revenue × 4).</dd>
 <dt>Net revenue retention</dt><dd>Revenue in ${qN} from brands that paid in ${qP}, ÷ their ${qP} revenue. Gross revenue retention is the same without expansion.</dd>
@@ -1797,7 +1799,7 @@ function renderCommission() {
 <p class="lead">Period from the header. Growth is compared with the same period last year (${lyLab}); the previous period (${pLab}) is shown in small text.</p>${commProvLine()}
 <div class="sec" style="margin-top:18px"><h2 class="st">Health</h2><div class="g4">
  ${hot('Revenue · ' + cLab, vM(rev), chip(rev, revLY), chip(rev, revP), '')}
- ${hot('ARR · ' + lab(k1), vM(arr), chip(arr, arrLY), chip(arr, arrP), 'seasonally adjusted · last 12 months revenue ' + vM(r12) + (r12LY ? ' (' + chip(r12, r12LY).t + ')' : ''))}
+ ${hot('ARR · ' + lab(k1), vM(arr), chip(arr, arrLY), chip(arr, arrP), 'last 3 months × 4 · last 12 months revenue ' + vM(r12) + (r12LY ? ' (' + chip(r12, r12LY).t + ')' : ''))}
  ${hot('Active · paying · ' + lab(k1), act + ' <span style="font-size:20px;color:rgba(255,255,255,.85)">· ' + (pay == null ? '—' : pay) + ' paying</span>', chip(act, actLY, false, 'n'), chip(act, actP, false, 'n'), 'paying = $' + THR + '+ in the last 3 months' + (payLY != null ? ' (' + payLY + ' a year ago)' : ''))}
  ${hot('NRR · ' + (k1 >= 2 ? rng(k1 - 2, k1) : '—'), nr ? vP(nr.nrr) : '—', nr && nrLY ? chip(nr.nrr, nrLY.nrr, false, 'pts') : null, nr && nrP ? chip(nr.nrr, nrP.nrr, false, 'pts') : null, nr ? 'GRR ' + vP(nr.grr) + ' · ' + nr.n + ' clients: ' + vM(nr.a) + ' → ' + vM(nr.b) : '')}
 </div>${tgtHtml}</div>
@@ -1823,7 +1825,7 @@ function renderCommission() {
 <div class="sm" style="margin-top:8px">Quiet = status Existing and 3+ months without a payment. Down 30%+ = last 3 months vs the same 3 months last year, clients with at least $5k last year. Sorted by revenue lost. Every client: <a href="#" data-goto="commclients">Commission Clients</a>.</div></div></div>
 <details><summary>Definitions</summary><dl>
 <dt>Revenue</dt><dd>Commission revenue in the period as reported (USD), incl. the Ounass buffer when the header switch adds it back.</dd>
-<dt>ARR</dt><dd>Seasonally adjusted run rate: the last 3 months, each divided by that month's usual share of the year (average of the last 2 full years, recalculated each January), averaged. Revenue over the last 12 months is shown alongside as the season-free view.</dd>
+<dt>ARR</dt><dd>Run rate: revenue in the last 3 months × 4, no seasonal adjustment (since 17 Dec 2026; was each month divided by its usual share of the year). It moves with the season. Revenue over the last 12 months is shown alongside as the season-free view.</dd>
 <dt>Active · paying</dt><dd>Active = client status Existing. Paying = paid at least $${THR} in the last 3 months.</dd>
 <dt>NRR / GRR</dt><dd>Revenue in the last 3 months from clients that paid in the same 3 months a year earlier, ÷ what they paid then. GRR caps each client at its earlier level. Migrated clients count as lost.</dd>
 <dt>Concentration</dt><dd>Share of client revenue in the period from the largest client and the largest three.</dd>
@@ -2069,7 +2071,7 @@ function renderOverview() {
   const rows = [
     ['Company', 'Revenue · ' + cLab, vM(revC), 'vs ' + lyLab, chg(revC, revL), ragCmp(revC, revL), null],
     ['Company', 'Revenue year to date', vM(ytdC), 'vs ' + rng(yr0 - 12, k1 - 12), chg(ytdC, ytdL), ragCmp(ytdC, ytdL), null],
-    ['Company', 'Total ARR · ' + lab(k1) + ' (Commission seasonally adjusted)', vM(arrT), 'vs ' + lab(k1 - 12), chg(arrT, arrTL), ragCmp(arrT, arrTL), null],
+    ['Company', 'Total ARR · ' + lab(k1) + ' (last 3 months × 4)', vM(arrT), 'vs ' + lab(k1 - 12), chg(arrT, arrTL), ragCmp(arrT, arrTL), null],
     ['Company', 'Gross margin · year to date', vP(gmY), 'vs a year earlier', chg(gmY, gmYL, 'pts'), ragCmp(gmY, gmYL), 'financials'],
     ['Company', 'Cash · runway', vM(cash.balance_usd) + ' · ' + (runway == null ? '—' : runway.toFixed(1) + ' mo'), 'as of ' + (cash.as_of || '—') + ', burn ' + vM(cash.monthly_burn_usd) + '/mo', '', ragRunway(runway), null],
     ['HeyMoon.ai', 'ARR · ' + lab(k1), vM(ha.arr), 'vs ' + lab(k1 - 3) + '; plan: ' + pc.arr.txt, chg(ha.arr, hp.arr), pc.arr.rg, 'heymoon'],
@@ -2112,7 +2114,7 @@ ${k1 < Lk ? (() => { const hL = H.at(Lk), tL = S.arr_blended ? S.arr_blended[Lk]
   return `<div class="cd" style="margin-top:10px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;border-left:3px solid var(--coral)"><b>Latest month loaded: ${lab(Lk)}</b><span>Total ARRR ${vM(tL)}</span><span>HeyMoon.ai ARRR ${vM(hL.arr)} · ${vN(hL.scaled)} scaled brands</span><span>Commission revenue ${vM(cL)} (${chg(cL, cLy)} vs ${lab(Lk - 12)}${prov.includes(S.months[Lk]) ? ', provisional' : ''})</span><a href="#" id="ov-latest" style="margin-left:auto">Show ${lab(Lk)} →</a></div>`; })() : ''}
 <div class="cd" style="padding:0;display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px">
  ${strip('Company revenue · ' + cLab, vM(revC), chg(revC, revL) + ' vs ' + lyLab, ragCmp(revC, revL), 'kpis')}
- ${strip('Total ARR · ' + lab(k1) + ' · seasonally adjusted', vM(arrT), chg(arrT, arrTL) + ' vs ' + lab(k1 - 12), ragCmp(arrT, arrTL), 'kpis')}
+ ${strip('Total ARR · ' + lab(k1) + ' · last 3 months × 4', vM(arrT), chg(arrT, arrTL) + ' vs ' + lab(k1 - 12), ragCmp(arrT, arrTL), 'kpis')}
  ${strip('Cash runway · as of ' + (cash.as_of || '—'), runway == null ? '—' : runway.toFixed(1) + ' months', 'cash ' + vM(cash.balance_usd) + ' · burn ' + vM(cash.monthly_burn_usd) + '/mo', ragRunway(runway), 'investor')}
 </div>
 ${tgtHtml}
@@ -2658,7 +2660,7 @@ function renderControl() {
       <p><b>Active commission client:</b> annualised revenue ≥ $950 and fewer than 6 consecutive months below $100. <b>Churned (commission):</b> the first month either test fails (not backdated); i.e. no longer meets the threshold ($950/yr, or 6+ quiet months).</p>
       <p><b>ROAS brand:</b> new in the month it appears on the ROAS ladder (Since month); active until the ladder marks it churned (Churn month). No revenue threshold and no payment-gap rule — the ladder is the single source. The two segments use different churn triggers by design.</p>
       <p><b>Migrated clients</b> (DKNY, Izil, Metro Brazil) are one client in one view per month — commission before their Since month, ROAS after — never counted twice.</p>
-      <p><b>ARR:</b> commission = last 3 months each ÷ its seasonality weight, averaged; ROAS = last 3 months × 4. <b>ARPA</b> (one definition everywhere, locked 18 Nov 2026): ARR ÷ customers that paid at least $250 in the same 3 months (was: ARR ÷ average active accounts over the same 3 months). <b>New HeyMoon.ai brand:</b> first payment; refunded brands count (new when first paid, churned when refunded); Jetour included; Touche Prive (Nov-25 pre-launch test) excluded from brand counts and unit economics. <b>HeyMoon.ai NRR and gross revenue churn:</b> calendar quarters, standard (lost + reduced).</p>
+      <p><b>ARR:</b> commission = last 3 months × 4, no seasonal adjustment (since 17 Dec 2026; was each month ÷ its seasonality weight); ROAS = last 3 months × 4. <b>ARPA</b> (one definition everywhere, locked 18 Nov 2026): ARR ÷ customers that paid at least $250 in the same 3 months (was: ARR ÷ average active accounts over the same 3 months). <b>New HeyMoon.ai brand:</b> first payment; refunded brands count (new when first paid, churned when refunded); Jetour included; Touche Prive (Nov-25 pre-launch test) excluded from brand counts and unit economics. <b>HeyMoon.ai NRR and gross revenue churn:</b> calendar quarters, standard (lost + reduced).</p>
       <p><b>Churn rates</b> are stored monthly (unique churned ÷ average active ÷ months) and shown as 12-month churn, 1 − (1 − m)¹², with average lifetime 1 ÷ m.</p>
       <p><b>LTV</b> = ARPA ÷ 12 × margin × lifetime (capped 60 months). ROAS uses logo churn and a 50% margin; commission uses revenue churn (1 − GRR) and the actual TTM contribution margin.</p>
       <p><b>Size — commission:</b> Enterprise = annualised revenue ≥ AED 1M (exit below 500k); Growth / SME by the client's own company revenue (≥ / &lt; $50M). <b>Size — ROAS:</b> margin on what the brand has paid ÷ CAC — below 1× Small, 1× to 2× Medium, above 2× Large.</p>
@@ -2698,7 +2700,7 @@ function renderKpis() {
         ${split2('Commission', fmt.money(sel.rev.legacy), 'ROAS', fmt.money(sel.rev.roas))}</div>
       <div class="card block"><p class="eyebrow">Total ARR · ${fmt.month(Em)}</p><div class="hero">${fmt.money(arr.blended)}</div>
         <div class="muted small">${addbackActive() || !M.control.ounass.provisional_months.some(m => !state.confirmed.has(m)) ? 'Ounass buffer added back, as on the Investor page.' : 'Ounass buffer held: below the Investor page, which adds it back.'}</div>
-        ${split2('Commission (seasonally adj.)', fmt.money(arr.legacy), 'ROAS', fmt.money(arr.roas))}</div>
+        ${split2('Commission (3 months × 4)', fmt.money(arr.legacy), 'ROAS', fmt.money(arr.roas))}</div>
       <div class="card block"><p class="eyebrow">ARPA · ROAS · ${fmt.month(Em)}</p><!-- ARPA = ARR at the date ÷ brands that paid in the 3 months behind it (agreed 30 Nov) --><div class="hero">${fmt.money(AR.ROAS)}</div>
         <div class="muted small">ROAS ARR ${fmt.money(AR.arr ? AR.arr.ROAS : null)} ÷ ${fmt.num(AR.n ? AR.n.ROAS : null, 0)} brands that paid in ${AR.ks ? mtRangeLab(S.months.indexOf(AR.ks[0]), S.months.indexOf(AR.ks[AR.ks.length - 1])) : ''}. No blended or Commission ARPA: one client is over half of Commission revenue, so an average misleads (see the Commission page).</div></div>
       ${(() => { const kE = mtMonthK(Em), n3 = commModel().nrrAt(kE); return card('Commission NRR · ' + (kE >= 2 ? mtRangeLab(kE - 2, kE) : fmt.month(Em)) + ' vs a year earlier', fmt.pct(n3 && n3.nrr, 0), '<div class="muted small">GRR ' + fmt.pct(n3 && n3.grr, 0) + ' · same definition as the Commission page · rolling 12 months: ' + fmt.pct(nrr && nrr.nrr, 0) + '</div>'); })()}
