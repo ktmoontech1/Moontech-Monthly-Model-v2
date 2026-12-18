@@ -1468,7 +1468,7 @@ function renderInvestorLive() {
 <div class="g4">
  <div class="cd hot"><p class="eb">HeyMoon.ai ARR · ${qN} vs ${qP}</p><div class="big">${vS(arrGq)}</div><div class="val">${vM(c.arr)} ARR · ${dAs}</div><div class="sub">${qN} vs ${qP} (${vM(pq.arr)} → ${vM(cq.arr)}) · ${yrL} revenue to date ${vM(c.ytd)}<br>ARR = annualised revenue run rate</div>${spark(mkT.map(k => H.at(k).arr), '#fff')}</div>
  <div class="cd hot"><p class="eb">Net revenue retention · ${qN}</p><div class="big">${vP(nrrQ.nrr)}</div><div class="val">${qN} vs ${qP}</div><div class="sub">${nrrQ.cohort || '—'} brands: ${'$' + (nrrQ.base / 1000).toFixed(1) + 'k'} in ${qP} → ${'$' + (nrrQ.now / 1000).toFixed(1) + 'k'} in ${qN} · gross revenue retention ${vP(nrrQ.grr)}</div>${(() => { const qs = []; for (let e = k26 + 5; e <= qe; e += 3) qs.push(e); return spark(qs.map(e => { const n = H.at(e).nrr; return n ? n.nrr : null; }), '#fff', null, null, 'by quarter', [qLab([qs[0] - 2, qs[0] - 1, qs[0]]), qLab([qe - 2, qe - 1, qe])]); })()}</div>
- <div class="cd hot"><p class="eb">Retention · ${dAs}</p><div class="big">${vP(chS.postAnn != null ? 1 - chS.postAnn : null)}</div><div class="val">of scaled brands, a year</div><div class="sub">${chS.post} of ${chS.scaledN} scaled brands have left. Blended churn incl. pilots: ${vP(chS.rate)} (${chS.ch} of ${chS.paid} brands since launch). ${vP(chS.l1rate)} of pilots leave after their first $1,000 campaign (${chS.pLeft} of ${chS.pilots} started ${chS.age}+ months ago).</div>${(() => { const cs = mkT.map(k => H.churnAt(k)); return spark(cs.map(x => x.postAnn != null ? 1 - x.postAnn : null), '#fff', null, null, 'annual retention'); })()}</div>
+ <div class="cd hot"><p class="eb">Churn · ${dAs}</p><div class="big">${vP(chS.postAnn)}</div><div class="val">of scaled brands, a year · ${chS.post} of ${chS.scaledN} have left</div><div class="sub">Blended churn incl. pilots: ${vP(chS.rate)} (${chS.ch} of ${chS.paid} brands since launch). ${vP(chS.l1rate)} of pilots leave after their first $1,000 campaign (${chS.pLeft} of ${chS.pilots} started ${chS.age}+ months ago).</div>${(() => { const cs = mkT.map(k => H.churnAt(k)); return spark(cs.map(x => x.postAnn), '#fff', null, null, 'churn of scaled brands, a year'); })()}</div>
  <div class="cd hot"><p class="eb">Spend per scaled brand · ${dAs}</p><div class="big">${scaledAvg ? (scaledAvg / phase1).toFixed(1) + '×' : '—'}</div><div class="val">${vM(scaledAvg)} paid per scaled brand on average</div><div class="sub">${vM(scaledAvg * scaled.length)} paid by ${scaled.length} brands past Phase 1, vs a $1,000 first campaign</div>${spark(mkT.map(k => H.at(k).scaled), '#fff', null, null, 'scaled brands')}</div>
 </div>
 <div class="sec" id="inv-ue"><p class="eb">HeyMoon.ai · ${qN} vs ${qP} · early indicators, ${c.mths} months since launch</p><h2 class="st">Unit economics</h2><div class="g4">
@@ -2995,7 +2995,11 @@ function renderSegmentation() {
   function renderLadder() {
     const root = document.getElementById('page-ladder'); if (!root || !BUILT) return;
     const built = BUILT; const rows = built.rows.slice();
-    if (sortMode === 'level') rows.sort((a, b) => (b.level - a.level) || (b.arpa - a.arpa)); else rows.sort((a, b) => b.arpa - a.arpa);
+    // 18-Dec-26 (Kareem): per-brand ARRR = last 3 complete months × 4 (same rule as HeyMoon.ai ARRR; replaces the ladder's own 'ARPA' rule)
+    const liveB = built === BUILT_LV, lc = built.months.length - (liveB ? 2 : 1);
+    const arrrOf = r => lc >= 0 ? [lc - 2, lc - 1, lc].reduce((x, i) => x + (i >= 0 ? (r.grid[i] || 0) : 0), 0) * 4 : 0;
+    rows.forEach(r => { r.arrr = arrrOf(r); });
+    if (sortMode === 'level') rows.sort((a, b) => (b.level - a.level) || (b.arrr - a.arrr)); else rows.sort((a, b) => b.arrr - a.arrr);
     const counts = {}; built.rows.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
     const order = ['Active', 'Scaling', 'Watch', 'Low spend', 'Too early', 'At risk', 'Inactive', 'Churned'];
     const chips = order.filter(k => counts[k]).map(k => '<span class="st ' + ST_CLASS[k] + '"><span class="dot"></span>' + k + ' · ' + counts[k] + '</span>').join(' ');
@@ -3004,35 +3008,59 @@ function renderSegmentation() {
     if (built.unmatchedChurn.length) warns.push('Churn match warning: ' + built.unmatchedChurn.map(esc2).join(', ') + ' — churned in the tracker but no matching brand in receivables, so NOT auto-dropped.');
     const live = built === BUILT_LV, mCols = built.months.map((m, i) => (live && i === built.months.length - 1) ? Object.assign({}, m, { label: m.label + ' to date' }) : m);
     const step = v => v == null ? '<span class="step none">–</span>' : '<span class="step">' + v + 'mo</span>';
-    let t = '<div class="lad-scroll"><table class="lad"><thead><tr><th class="txt">Client</th><th>Mo.</th><th>Level</th><th>1→2</th><th>2→3</th><th>3→4</th>' + mCols.map(m => '<th>' + m.label + '</th>').join('') + '<th>Total</th><th>ARPA</th><th class="txt">Status</th><th class="txt">Churn month</th></tr></thead><tbody>';
+    let t = '<div class="lad-scroll"><table class="lad"><thead><tr><th class="txt">Client</th><th>Mo.</th><th>Level</th><th>1→2</th><th>2→3</th><th>3→4</th>' + mCols.map(m => '<th>' + m.label + '</th>').join('') + '<th>Total</th><th title="last 3 complete months × 4">ARRR</th><th class="txt">Status</th><th class="txt">Churn month</th></tr></thead><tbody>';
+    // totals at the top of the grid (18-Dec-26): revenue, paying brands and new brands by month
+    const mk = m => m.y + '-' + String(m.m).padStart(2, '0');
+    const colRev = mCols.map((m, i) => built.rows.reduce((x, r) => x + (r.grid[i] || 0), 0));
+    const colPay = mCols.map((m, i) => built.rows.filter(r => (r.grid[i] || 0) > 0).length);
+    const colNew = mCols.map(m => built.rows.filter(r => r.since === mk(m)).length);
+    const totRow = (lab, vals, f, tot, arr) => '<tr class="tot"><td class="txt" colspan="6"><b>' + lab + '</b></td>' + vals.map(v => '<td><b>' + f(v) + '</b></td>').join('') + '<td><b>' + (tot != null ? f(tot) : '') + '</b></td><td><b>' + (arr != null ? money(arr) : '') + '</b></td><td></td><td></td></tr>';
+    t += totRow('Revenue (all brands)', colRev, v => v ? inum(v) : '–', colRev.reduce((x, v) => x + v, 0), built.rows.reduce((x, r) => x + (r.arrr || 0), 0))
+      + totRow('Paying brands', colPay, v => v ? String(v) : '–', null, null) + totRow('New brands', colNew, v => v ? String(v) : '–', null, null);
     rows.forEach(r => {
       t += '<tr' + (r.dropped ? ' class="dropped"' : '') + '><td class="txt"><div class="cwrap">' + avatar(r.brand) + '<div><div class="cname">' + esc2(r.brand) + (r.onHold ? ' <span class="tag">on hold</span>' : '') + '</div><div class="cstart">since ' + (r.since || '—') + '</div></div></div></td>'
         + '<td>' + r.moActive + '</td><td><span class="lvl lvl' + r.level + '"' + (r.level ? ' style="background:' + mtLvlCol(r.level) + '"' : '') + '>' + (r.level ? 'L' + r.level : 'CPL') + '</span></td>'
         + '<td>' + step(r.ramp[0]) + '</td><td>' + step(r.ramp[1]) + '</td><td>' + step(r.ramp[2]) + '</td>'
         + r.grid.map(v => v == null ? '<td></td>' : '<td><span class="schip t' + tierOf(v) + '">' + inum(v) + '</span></td>').join('')
-        + '<td><b>' + money(r.total) + '</b></td><td class="arpa-big" title="' + esc2(r.basis) + '">' + money(r.arpa) + '</td>'
+        + '<td><b>' + money(r.total) + '</b></td><td class="arpa-big" title="last 3 complete months × 4">' + (r.arrr ? money(r.arrr) : '–') + '</td>'
         + '<td class="txt keep"><span class="st ' + ST_CLASS[r.status] + '"><span class="dot"></span>' + r.status + '</span></td>'
         + '<td class="txt keep">' + (r.dropped ? (r.churnMonth ? '<b>' + esc2(r.churnMonth) + '</b>' : '<span class="muted">not set</span>') : '') + '</td></tr>';
     });
     t += '</tbody></table></div>';
     root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">06 · ROAS Ladder</p><h1 class="h2">ROAS clients, live from receivables + tracker</h1>' + mtHmModeBar()
-      + '<p>Paid invoices drive activation, milestone movement, the monthly grid and ARPA (M1–M2 = spend to date, M3+ = latest paid × 12). Churn comes only from the ROAS tracker. '
+      + '<p>Paid invoices drive activation, milestone movement and the monthly grid. ARRR per brand = last 3 complete months × 4, and the tiles use the same HeyMoon.ai rules as the HeyMoon.ai page (ARPA = ARRR ÷ brands that paid in the 3 months). Churn comes only from the ROAS tracker. '
       + (live ? 'Live: every payment and churn in the sheets to ' + built.today.toISOString().slice(0, 10) + '; the last column is the current month to date (not in any HeyMoon.ai figure until the month closes).'
         : 'Cut at the model update date, ' + built.today.toISOString().slice(0, 10) + ' — later payments and churn in the sheets are not counted until the next data pack.') + '</p></div></div>'
-      + '<div class="grid g4">'
-      + '<div class="card block"><p class="eyebrow">Fleet ARPA</p><div class="hero">' + money(built.fleetARPA) + '</div><div class="muted small">across ' + built.counts.brands + ' qualifying brands</div></div>'
-      + '<div class="card"><p class="eyebrow">Brands on ladder</p><div class="hero">' + built.counts.brands + '</div><div class="muted small">≥1 paid ROAS invoice</div></div>'
-      + '<div class="card"><p class="eyebrow">At L3 or higher</p><div class="hero">' + built.rows.filter(r => r.level >= 3 && !r.dropped).length + '</div><div class="muted small">active, level 3+</div></div>'
-      + '<div class="card"><p class="eyebrow">Churned</p><div class="hero">' + built.counts.dropped + '</div><div class="muted small">marked churned in tracker</div></div>'
-      + '</div>'
+      + (() => { const x = mtLadderTiles(liveB); if (!x) return '';
+        const tile = (cls, eb, v, sub) => '<div class="card' + cls + '"><p class="eyebrow">' + eb + '</p><div class="hero">' + v + '</div><div class="muted small">' + sub + '</div></div>';
+        return '<div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr))">'
+          + tile(' block', 'ARPA · ' + fmt.month(x.flowM), money(x.arpa), fmt.money(x.arr) + ' ARRR ÷ ' + x.payN + ' brands that paid in the 3 months')
+          + tile('', 'Signed to date', x.paid, 'brands that have paid since launch')
+          + tile('', 'Currently active', x.active, 'not churned' + (x.liveT ? ', to ' + x.liveT : ''))
+          + tile('', 'Currently scaled', x.scaled, 'active at ROAS level 2+')
+          + tile('', 'Churned', x.ch, Math.round(x.ch / x.paid * 100) + '% of brands signed') + '</div>'; })()
       + '<div class="warn" id="lad-warn" style="' + (warns.length ? 'display:block' : '') + '">' + warns.join('<br>') + '</div>'
       + '<div class="card" style="margin-top:16px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">'
       + '<div class="chips">' + chips + '</div>'
-      + '<div class="ctl" style="margin:0"><label>Sort</label><div class="seg" id="lad-sort"><button data-sort="arpa" class="' + (sortMode === 'arpa' ? 'on' : '') + '">ARPA</button><button data-sort="level" class="' + (sortMode === 'level' ? 'on' : '') + '">Level</button></div></div>'
+      + '<div class="ctl" style="margin:0"><button class="btn" id="lad-csv" style="margin-right:12px">Download CSV</button><label>Sort</label><div class="seg" id="lad-sort"><button data-sort="arpa" class="' + (sortMode === 'arpa' ? 'on' : '') + '">ARRR</button><button data-sort="level" class="' + (sortMode === 'level' ? 'on' : '') + '">Level</button></div></div>'
       + '</div>' + t + '</div>';
     mtHmModeBind(root);
+    const csvB = root.querySelector('#lad-csv'); if (csvB) csvB.addEventListener('click', () => {
+      const q = v => { const x = v == null ? '' : String(v); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+      const head = ['Brand', 'Level', 'Status', 'Since', 'Churn month'].concat(mCols.map(m => m.label), ['Total', 'ARRR (last 3 months x 4)']);
+      const lines = [head].concat(rows.map(r => [r.brand, r.level ? 'L' + r.level : 'CPL', r.status, r.since, r.churnMonth || ''].concat(r.grid.map(v => v == null ? '' : Math.round(v)), [Math.round(r.total), Math.round(r.arrr || 0)])),
+        [['Total revenue', '', '', '', ''].concat(colRev.map(Math.round), [Math.round(colRev.reduce((x, v) => x + v, 0)), Math.round(built.rows.reduce((x, r) => x + (r.arrr || 0), 0))]),
+         ['Paying brands', '', '', '', ''].concat(colPay), ['New brands', '', '', '', ''].concat(colNew)]);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.map(l => l.map(q).join(',')).join('\n')], { type: 'text/csv' }));
+      a.download = 'HeyMoon ladder ' + built.today.toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove(); });
     root.querySelectorAll('#lad-sort button').forEach(b => b.addEventListener('click', () => { sortMode = b.dataset.sort; try { localStorage.setItem('mm.ladderSort', sortMode); } catch (e) {} renderLadder(); }));
   }
+  // ladder headline tiles (18-Dec-26): the same HeyMoon.ai model as the HeyMoon.ai page (brand rules incl. Touche Prive out, Jetour L1)
+  function mtLadderTiles(liveB) {
+    if (!(typeof M !== 'undefined' && M && D)) return null;
+    try { const f = () => { const I = computeInvestor(), H = hmModel(I), kF = mtFlowK(), kS = L(), a = H.at(kF), sN = H.at(kS), c = H.churnAt(kS);
+        return { flowM: S.months[kF], arr: a.arr, arpa: a.arpa, payN: a.payN, paid: c.paid, ch: c.ch, active: sN.active, scaled: sN.scaled, liveT: liveB && MT_HM_LIVE ? MT_HM_LIVE.today : null }; };
+      return (liveB && mtLiveOn()) ? mtWithLive(f) : f(); } catch (e) { console.error(e); return null; } }
   function setLadderMsg(msg) { const root = document.getElementById('page-ladder'); if (root) root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">06 · ROAS Ladder</p><h1 class="h2">ROAS clients</h1></div></div><div class="card">' + msg + '</div>'; }
 
   async function initLadder() {
@@ -3144,9 +3172,11 @@ function renderSegmentation() {
     // chart
     const chartId = elId + '-ch';
     // table
-    let t = '<div class="tblwrap"><table class="t dense fit"><thead><tr><th style="text-align:left">Month</th><th>Acq. cost</th><th>' + unit + '</th><th>CAC</th></tr></thead><tbody>';
-    months.forEach(m => { const v = perCac(m); t += '<tr><td style="text-align:left">' + MONTH_NAMES[m] + '-' + String(cacYear).slice(2) + '</td><td>' + (side.cost[m] != null ? money(side.cost[m]) : '<span class="muted">—</span>') + '</td><td>' + (side.count[m] != null ? inum(side.count[m]) : '<span class="muted">—</span>') + '</td><td>' + (v != null ? money(v) : '<span class="muted">n/a</span>') + '</td></tr>'; });
-    t += '<tr class="tot"><td style="text-align:left">Blended YTD</td><td>' + money(costSum) + '</td><td>' + inum(cntSum) + '</td><td>' + money(blended) + '</td></tr></tbody></table></div>';
+    // 18-Dec-26 (Kareem): CAC column first; total row = YTD Jan–latest month (was 'Blended YTD'); latest month bold
+    const ytdLab = 'YTD Jan–' + (li >= 0 ? MONTH_NAMES[li] : '');
+    let t = '<div class="tblwrap"><table class="t dense fit"><thead><tr><th style="text-align:left">Month</th><th>CAC</th><th>Acq. cost</th><th>' + unit + '</th></tr></thead><tbody>';
+    months.forEach(m => { const v = perCac(m); t += '<tr' + (m === li ? ' style="font-weight:700"' : '') + '><td style="text-align:left">' + MONTH_NAMES[m] + '-' + String(cacYear).slice(2) + '</td><td>' + (v != null ? money(v) : '<span class="muted">n/a</span>') + '</td><td>' + (side.cost[m] != null ? money(side.cost[m]) : '<span class="muted">—</span>') + '</td><td>' + (side.count[m] != null ? inum(side.count[m]) : '<span class="muted">—</span>') + '</td></tr>'; });
+    t += '<tr class="tot"><td style="text-align:left">' + ytdLab + '</td><td>' + money(blended) + '</td><td>' + money(costSum) + '</td><td>' + inum(cntSum) + '</td></tr></tbody></table></div>';
     // category breakdown (15-Dec-26: $k so 11 months fit; months left out of CAC spend (config cac.exclude_categories up to cac.exclude_until) shown grey and kept out of YTD and Share, so shares add to 100% and YTD matches acquisition cost)
     let cat = '';
     const cats = (side.cats || []).filter(k => months.some(m => k.usd[m]));
@@ -3166,11 +3196,13 @@ function renderSegmentation() {
     }
     // 15-Dec-26: chart titled and sized by its content (the fixed 190px box let the chart run into the table at narrower widths or when zoomed)
     const lgd = '<div class="small muted" style="display:flex;gap:16px;margin:2px 0 4px"><span><i style="display:inline-block;width:10px;height:10px;background:' + color + ';margin-right:6px;vertical-align:-1px"></i>CAC by month</span>'
-      + (blended != null ? '<span><i style="display:inline-block;width:14px;border-top:2px dashed var(--ink-3);margin-right:6px;vertical-align:3px"></i>Blended YTD ' + money(blended) + '</span>' : '') + '</div>';
+      + (blended != null ? '<span><i style="display:inline-block;width:14px;border-top:2px dashed var(--ink-3);margin-right:6px;vertical-align:3px"></i>' + ytdLab + ' ' + money(blended) + '</span>' : '') + '</div>';
     return { html: '<div class="card"><p class="eyebrow">' + label + ' CAC · ' + cacYear + (li >= 0 ? ' · Jan–' + MONTH_NAMES[li] : '') + '</p>'
-      + '<div class="grid g3" style="margin:4px 0 12px"><div><div class="eyebrow">Blended CAC</div><div class="hero" style="font-size:26px">' + money(blended) + '</div></div>'
-      + '<div><div class="eyebrow">' + unit + '</div><div class="hero" style="font-size:26px">' + inum(cntSum) + '</div></div>'
-      + '<div><div class="eyebrow">Acquisition cost</div><div class="hero" style="font-size:26px">' + money(costSum) + '</div></div></div>'
+      + '<div class="grid g4" style="margin:4px 0 12px;align-items:end"><div><div class="eyebrow">CAC · ' + (li >= 0 ? MONTH_NAMES[li] + '-' + String(cacYear).slice(2) : '—') + '</div><div class="hero" style="font-size:40px;color:' + color + '">' + money(li >= 0 ? perCac(li) : null) + '</div>'
+      + '<div class="muted small">' + (li >= 0 ? money(side.cost[li]) + ' ÷ ' + inum(side.count[li]) + ' ' + unit.toLowerCase() : '') + '</div></div>'
+      + '<div><div class="eyebrow">CAC · ' + ytdLab + '</div><div class="hero" style="font-size:26px">' + money(blended) + '</div></div>'
+      + '<div><div class="eyebrow">' + unit + ' · YTD</div><div class="hero" style="font-size:26px">' + inum(cntSum) + '</div></div>'
+      + '<div><div class="eyebrow">Acq. cost · YTD</div><div class="hero" style="font-size:26px">' + money(costSum) + '</div></div></div>'
       + '<p class="eyebrow" style="margin:6px 0 0">CAC per ' + unit.replace(/^New /i, 'new ').replace(/s$/, '') + ', by month</p>' + lgd
       + '<div class="chart" id="' + chartId + '" style="margin-bottom:18px"></div>' + t + cat + '</div>',
       chartId, months, perCac, color, blended };
@@ -3193,7 +3225,7 @@ function renderSegmentation() {
       const vals = side.months.map(side.perCac), hi = Math.max(0, side.blended || 0, ...vals.filter(v => v != null));
       let step = 1; if (hi > 0) { const p = Math.pow(10, Math.floor(Math.log10(hi))); step = [p / 10 * 2, p / 10 * 5, p, 2 * p, 5 * p].find(s => hi / s <= 5) || 10 * p; }
       const top = Math.max(step, Math.ceil(hi / step) * step);
-      barChart(el, { labels: side.months.map(mm => MONTH_NAMES[mm]), series: [{ name: 'CAC', color: side.color, values: vals }], lines: side.blended != null ? [{ name: 'Blended YTD', color: 'var(--ink-3)', dash: true, noDot: true, values: side.months.map(() => side.blended) }] : [], kind: 'money', height: 190, labelEvery: 1, max: top, ticks: Math.round(top / step) }); });
+      barChart(el, { labels: side.months.map(mm => MONTH_NAMES[mm]), series: [{ name: 'CAC', color: side.color, values: vals }], lines: side.blended != null ? [{ name: 'YTD', color: 'var(--ink-3)', dash: true, noDot: true, values: side.months.map(() => side.blended) }] : [], kind: 'money', height: 190, labelEvery: 1, max: top, ticks: Math.round(top / step) }); });
     root.querySelectorAll('#cac-year button').forEach(b => b.addEventListener('click', () => { cacYear = +b.dataset.cy; try { localStorage.setItem('mm.cacYear', cacYear); } catch (e) {} renderCac(); }));
   }
   function setCacMsg(msg) { const root = document.getElementById('page-cac'); if (root) root.innerHTML = '<div class="pagehead"><div><p class="eyebrow">07 · CAC</p><h1 class="h2">Acquisition cost</h1></div></div><div class="card">' + msg + '</div>'; }
