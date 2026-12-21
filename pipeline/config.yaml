@@ -42,8 +42,7 @@ investor:                                # V2 page settings (agreed with Kareem 
     spend: [720000, 3200000, 7700000, 15700000]   # acquisition spend per year, USD. V2 2026-12-14 (Kareem): 2028-30 +7% (was 3.0M / 7.2M / 14.6M) to hold $100M by 2030 with churn at 20%
     cac: [2000, 2200, 2400, 2600]                 # CAC per Phase 1 start, USD
     conv: 0.30                                    # share of Phase 1 starts that scale to level 2+
-    churn: 0.20                                   # annual churn of scaled brands. V2 2026-12-14 (Kareem): 20% from the second plan year (was 12%), close to today's 22%
-    churn_first_year: 0.12                        # V2 2026-12-14 (Kareem): first plan year (2027) keeps 12%; 2027 targets unchanged
+    churn: 0.20                                   # annual churn of scaled brands, every plan year. V2 2026-12-21 (Kareem): 20% in 2027 too (was 12% in 2027 via churn_first_year, removed); close to today's 22%
     arr_per_scaled: [24000, 29000, 34000, 40400]  # ARR per scaled brand, USD. V2 2026-12-14 (Kareem): was [24000, 27000, 31000, 35000]; raised with the move to the monthly method (2030 $40.4k, shown as $40k, keeps $100M by 2030; today $30.5k, NRR 114%)
     phase1_price: 1000                            # Phase 1 revenue per start, USD
     margin: 0.50                                  # gross margin used for LTV and payback

@@ -1686,7 +1686,7 @@ ${watch.length ? `<table class="fun" style="width:100%;border-collapse:collapse"
 <dt>Spend per scaled brand</dt><dd>Average total paid to date by brands that scaled from Phase 1 (incl. migrated brands that started at L1), divided by the $1,000 Phase 1 price.</dd>
 <dt>NRR / GRR</dt><dd>Revenue in the window from brands that paid in the window before, ÷ what they paid then; GRR caps each brand at its earlier level.</dd>
 <dt>LTV, payback</dt><dd>LTV = ARPA × ${vP(NM_MARGIN)} margin ÷ annualised churn of all brands (to be rebuilt on the L1 / after-scaling split). Payback = fully loaded CAC ÷ (ARPA × ${vP(NM_MARGIN)} ÷ 12).</dd>
-<dt>Plan</dt><dd>${plan.y} targets from the Investor tab's funnel plan, month by month (acquisition spend ÷ CAC → Phase 1 starts rising through the year → 30% scale two months later → 12% churn → ARR per scaled brand; ARR = last 3 months × 4).</dd>
+<dt>Plan</dt><dd>${plan.y} targets from the Investor tab's funnel plan, month by month (acquisition spend ÷ CAC → Phase 1 starts rising through the year → 30% scale two months later → ${Math.round(((mtInv().path || {}).churn || 0.2) * 100)}% churn a year → ARR per scaled brand; ARR = last 3 months × 4).</dd>
 </dl></details>
 <p class="sm" style="margin-top:16px">All brands: <a href="#" data-goto="ladder">ROAS Ladder</a> · spend detail: <a href="#" data-goto="cac">CAC</a></p>
 </div>`;
