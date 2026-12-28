@@ -1373,7 +1373,7 @@ function renderInvestorLive() {
   const invDirect = H.isDirect, scaled = H.p1Scaled(Lk);
   const scaledAvg = scaled.length ? sum(scaled.map(br => paidTo(br, Lk))) / scaled.length : null, phase1 = 1000;
   // churn split: at Phase 1 vs after scaling
-  const lost = nm.filter(br => churnK(br) >= 0 && churnK(br) <= Lk), lostP1 = lost.filter(br => maxLv(br, Lk) < 2), lostMax = lostP1.length ? Math.max(...lostP1.map(br => paidTo(br, Lk))) : 0;
+  const lost = nm.filter(br => churnK(br) >= 0 && churnK(br) <= Lk), lostP1 = lost.filter(br => maxLv(br, Lk) < 2 && !((mtRS().direct_l2 || []).includes(br.name))), lostMax = lostP1.length ? Math.max(...lostP1.map(br => paidTo(br, Lk))) : 0;
   // CAC by calendar quarter this year (sheet spend ÷ dashboard count)
   const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], dEnd = k => { const [y, m] = S.months[k].split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate() + ' ' + MN[m - 1] + ' ' + y; };   // batch 2 (30 Nov): every figure dated
   const dAs = dEnd(Lk);
@@ -1463,7 +1463,7 @@ function renderInvestorLive() {
   const invHTML = invCss + `<div class="inv" id="inv-export">
 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px"><p class="eb" style="margin:0" id="inv-head">Investor update · data as at ${dAs}</p><span data-noexport style="display:flex;gap:8px"><button class="btn" id="inv-dl" type="button">Download investor page</button><button class="btn" id="inv-pdf" type="button">Save as PDF</button></span></div>
 <h1>HeyMoon.ai ARR up ${arrGq != null ? Math.round(arrGq * 100) + '%' : '—'} in three months; brands that scale past Phase 1 spend ${scaledAvg ? (scaledAvg / phase1).toFixed(1) + '×' : '—'} their first campaign.</h1>
-<p class="lead">MoonTech is the vertical AI agent company for social commerce, with HeyMoon as our AI agent. Launched in January 2026, it is outcome-priced: brands start with one $1,000 campaign and scale on guaranteed results.</p>
+<p class="lead">MoonTech is the vertical AI agent company for social commerce, with HeyMoon as our AI agent. Launched in January 2026, it is outcome-priced: brands start with one $1,000 campaign and scale on results.</p>
 <nav class="invnav"><a href="#inv-head">Headline</a><a href="#inv-ue">Unit economics</a><a href="#inv-co">Company</a><a href="#inv-plan">Plan</a><a href="#inv-defs">Definitions</a><span class="dt">Updated monthly · figures as at ${dAs}, compared with ${m3} · NRR and upgrade rate on the latest complete quarter (${qN})</span></nav>
 <div class="g4">
  <div class="cd hot"><p class="eb">HeyMoon.ai ARR · ${asOf} vs ${m3}</p><div class="big">${vS(arrGq)}</div><div class="val">${vM(c.arr)} ARR · ${dAs}</div><div class="sub">${m3} → ${asOf} (${vM(p.arr)} → ${vM(c.arr)}) · ${yrL} revenue to date ${vM(c.ytd)}<br>ARR = annualised revenue run rate</div>${spark(mkT.map(k => H.at(k).arr), '#fff')}</div>
@@ -1483,7 +1483,7 @@ function renderInvestorLive() {
 </div></div>
 <div class="sec cd"><p class="eb">HeyMoon.ai · the model</p><h2 class="st">How brands grow</h2><div class="steps">
  <div class="step"><div class="n">01</div><h3>Phase 1: $1,000</h3><p>The same fixed first campaign for every brand. No commitment after it.</p></div>
- <div class="step"><div class="n">02</div><h3>Earn the next phase</h3><p>The next campaign is offered only when Phase 1 reaches 80% of its guaranteed sales target.</p></div>
+ <div class="step"><div class="n">02</div><h3>Earn the next phase</h3><p>The next campaign is offered only when Phase 1 reaches 80% of its sales target.</p></div>
  <div class="step"><div class="n">03</div><h3>Scale on results</h3><p>Brands move up the ROAS ladder; each level carries a larger budget. Only ${chS.post} of ${chS.scaledN} scaled brands ${chS.post === 1 ? 'has' : 'have'} left. Brands that scale do so quickly: median ${chS.ttsMed} months from their first campaign${chS.ttsMax != null && chS.ttsMax <= chS.age ? ', all within ' + chS.age : ''}.</p></div>
 </div><div class="fact">${lostP1.length} of the ${lost.length} brands lost since launch left after Phase 1, each having paid ${vM(lostMax)} or less. ${lost.length - lostP1.length === 1 ? 'One brand has' : (lost.length - lostP1.length) + ' brands have'} been lost after scaling.</div></div>
 <div class="sec" id="inv-co"><p class="eb">MoonTech · all businesses</p><h2 class="st">Company and funding</h2>${raise ? '<div class="raise">' + raise + '</div>' : ''}<div class="g3">
@@ -1497,7 +1497,7 @@ function renderInvestorLive() {
 <dt>Dates</dt><dd>Updated monthly. Figures are as at ${dAs} and compared with ${m3}; flows (ARPA, CAC, new brands) use the 3 months to ${asOf}. NRR and upgrade rate use the latest complete quarter (${qN}). Trend lines show direction month by month (${mFirst} to ${mLast}), or by quarter, without a scale.</dd>
 <dt>ARR growth</dt><dd>${asOf} run rate vs ${m3} run rate (each the last 3 months' revenue × 4).</dd>
 <dt>Net revenue retention</dt><dd>Revenue in ${qN} from brands that paid in ${qP}, ÷ their ${qP} revenue. Gross revenue retention is the same without expansion.</dd>
-<dt>Churn</dt><dd>Brands churned since launch ÷ brands that have paid: ${chS.ch} of ${chS.paid} (${vP(chS.rate)}). <b>L1 churn:</b> pilots that left without scaling ÷ Phase 1 starts at least ${chS.age} months old (${chS.pLeft} of ${chS.pilots}). <b>Churn after scaling:</b> brands that reached ROAS level 2+ and then left (${chS.post} of ${chS.scaledN}), annualised ${vP(chS.postAnn)}. LTV uses annualised churn of all brands (${vP(cq.churn)}).</dd>
+<dt>Churn</dt><dd>Brands churned since launch ÷ brands that have paid: ${chS.ch} of ${chS.paid} (${vP(chS.rate)}). <b>L1 churn:</b> pilots that left without scaling ÷ Phase 1 starts at least ${chS.age} months old (${chS.pLeft} of ${chS.pilots}). <b>Churn after scaling:</b> brands that reached ROAS level 2+ and then left (${chS.post} of ${chS.scaledN}), annualised ${vP(chS.postAnn)}. LTV uses annualised churn of all brands (${vP(c.churn)}).</dd>
 <dt>Brand counts</dt><dd>${chS.scaledN} brands have reached ROAS level 2+ since launch. ${chS.post} have left, so ${chS.scaledN - chS.post} are scaled today. ${scaled.length} of the ${chS.scaledN} started on a $1,000 Phase 1${chS.scaledN - scaled.length > 0 ? ' (' + (chS.scaledN - scaled.length) + ' joined directly at a higher level)' : ''}, so spend per scaled brand uses ${scaled.length}.</dd>
 <dt>Spend per scaled brand</dt><dd>Total paid to date by the ${scaled.length} brands that started on Phase 1 and reached ROAS level 2+, ÷ ${scaled.length}, vs the $1,000 Phase 1 price.</dd>
 <dt>ARPA</dt><dd>ARR on a date ÷ brands that paid in the 3 months behind it (${asOf}: ${vM(c.arr)} ÷ ${c.ar.n && c.ar.n.ROAS} = ${vM(c.arpa)}).</dd>
